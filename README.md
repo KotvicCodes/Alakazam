@@ -1,6 +1,8 @@
 # Alakazam
 A neat browser extension which optimizes your [Cookie Clicker](https://orteil.dashnet.org/cookieclicker/) run, so even you can beat [Dragoon](https://youtube.com/@dragoon45?si=-WajyeQE3sHwMHe7) in 100% completion of the game at home
 
+![Cookie Clicker with the Alakazam panel open, listing every automation and its status](docs/screenshot.jpg)
+
 ## Installation Guide
 ### Disclaimer
 This extension will eventually be included on [Chrome Web Store](https://chromewebstore.google.com/), but as long as the extension is still in its beta version, it is harder to run it on your Cookie Clicker instance.
