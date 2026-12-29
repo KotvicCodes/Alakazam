@@ -128,6 +128,9 @@ export const api = (function () {
     function upgradeDeltaCps(upgrade, view) {
         const text = (upgrade.description || '').replace(/\s+/g, ' ')
         if (!text) return NaN
+        // the reserve is priced on production without buffs, and buildings are scaled
+        // to match, so a share of production has to be a share of the same one
+        const cps = view.reserve ? view.reserve.baseCps : view.cps
 
         // This doubles the base mouse/cursor terms before additive finger and
         // clicking bonuses. The measured totals do not separate those terms,
@@ -191,13 +194,13 @@ export const api = (function () {
         if (!m) m = /\+([\d.]+)% (?:cookie production|cookies? per second)/i.exec(text)
         if (m) {
             const pct = parseFloat(m[1])
-            if (Number.isFinite(pct) && Number.isFinite(view.cps)) return view.cps * (pct / 100)
+            if (Number.isFinite(pct) && Number.isFinite(cps)) return cps * (pct / 100)
         }
 
         // kitten upgrades scale with milk rather than stating a number. they are
         // reliably strong, so treat them as a solid multiplier rather than unknown.
         if (/you gain more cps the more milk you have/i.test(text)) {
-            return Number.isFinite(view.cps) ? view.cps * 0.1 : NaN
+            return Number.isFinite(cps) ? cps * 0.1 : NaN
         }
 
         //! Clicking upgrades
@@ -209,8 +212,8 @@ export const api = (function () {
         if (rate >= 0) {
             // "Clicking gains +1% of your CpS."
             m = /clicking gains \+?([\d.]+)% of your (?:cps|cookies per second)/i.exec(text)
-            if (m && Number.isFinite(view.cps)) {
-                return rate * view.cps * (parseFloat(m[1]) / 100)
+            if (m && Number.isFinite(cps)) {
+                return rate * cps * (parseFloat(m[1]) / 100)
             }
 
             // "The mouse and cursors gain +0.1 cookies for each non-cursor object owned."

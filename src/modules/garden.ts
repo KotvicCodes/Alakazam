@@ -20,7 +20,7 @@ export const api = (function () {
     // and cannot establish that a plant is ready to harvest.
 
     const { simulateClick } = window.Alakazam.safety.input('garden')
-    const { save, store, registry, live, buffs } = window.Alakazam
+    const { save, store, registry, live, buffs, income } = window.Alakazam
     const plants = window.Alakazam.data.plants
 
     const INTERVAL_MS = 20000
@@ -227,7 +227,7 @@ export const api = (function () {
         if (!payout || isDying(tile)) return true
         if (buffs.active().some(b => b.effect && b.effect.key === 'clot')) return false
         const { cookies, cps } = live.readGlobals()
-        return cookies * payout.share >= cps * payout.seconds
+        return cookies * payout.share >= income.grossCps(cps) * payout.seconds
     }
 
     //* worthHarvesting
@@ -454,6 +454,17 @@ export const api = (function () {
         }
 
         if (s.frozen) return
+
+        // crops that waited for the bank until their last tick are all due at once,
+        // and whatever is not taken now is lost
+        const due = s.occupied.filter(
+            tile => tile.plant && plants.PAYOUTS[tile.plant.key] && isDying(tile)
+        )
+        for (const tile of due) {
+            const why = worthHarvesting(tile, s, goal)
+            if (why && harvest(tile, why)) lastActionAt = Date.now()
+        }
+
         // planting and harvesting both take effect on the garden's own tick, so
         // acting more often than that achieves nothing
         if (Date.now() - lastActionAt < 30000) return
