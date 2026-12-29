@@ -76,8 +76,23 @@ export const api = (function () {
     // regeneration curve while the panel is closed
     let known: { magic: number; at: number } | null = null
     let knownRevision = null
-    // spells ever cast, counting the ones made here that no save has caught up with
-    let counted: number | null = null
+    // magic only grows while the game is running, so a save from yesterday has as much
+    // of it as when it was written
+    const LOADED_AT = Date.now()
+    // spells ever cast and when that was known, for as long as no save is newer
+    let counted: { total: number; at: number } | null = null
+    // the panel rounds from here on ("1.234 million"), and a seed needs every digit
+    const EXACT_BELOW = 1e6
+    const REDRAW_MS = 1000
+    // the season biscuit that was running when the current save was first seen
+    let seasonSeen = { revision: null, running: null }
+    const SEASON_SWITCHES = {
+        182: 'christmas',
+        183: 'halloween',
+        184: 'valentines',
+        185: 'fools',
+        209: 'easter'
+    }
     // the save revision a prediction last failed at; see cast
     let misreadAt = null
     const fates = new WeakMap<Element, { effect: string; backfire: boolean }>()
@@ -173,7 +188,7 @@ export const api = (function () {
         const fromSave = save.minigame('grimoire')
         if (fromSave && revision !== knownRevision) {
             knownRevision = revision
-            const at = Number.isFinite(savedAt) ? savedAt : Date.now()
+            const at = Number.isFinite(savedAt) ? Math.max(savedAt, LOADED_AT) : Date.now()
             if (!known || at >= known.at) known = { magic: fromSave.magic, at }
         }
         if (!known) return NaN
@@ -191,19 +206,37 @@ export const api = (function () {
 
     //* castTotal
     // how many spells this save has ever cast, which is the half of the seed that
-    // moves. It only ever goes up, so the largest reading is the newest one. Null
-    // when nothing readable has it.
+    // moves. The newest reading wins and not the largest, because loading an older
+    // save takes the count back. Null when nothing readable has it.
     function castTotal() {
-        const readings = []
-        const info = document.getElementById('grimoireInfo')
+        const now = Date.now()
+        const info = panelOpen() && document.getElementById('grimoireInfo')
         // "Spells cast: 3 (total: 1,234)", in whichever language
-        const total = /\(([^)]*)\)/.exec((info && info.innerText) || '')
-        if (total) readings.push(firstNumberIn(total[1]))
+        const label = /\(([^)]*)\)/.exec((info && info.innerText) || '')
+        const shown = label ? firstNumberIn(label[1]) : NaN
+        // a cast made here takes a moment to be drawn
+        const undrawn = counted && shown < counted.total && now - counted.at < REDRAW_MS
+        if (Number.isFinite(shown) && shown >= 0 && !undrawn) counted = { total: shown, at: now }
+        else if (counted && save.stats().savedAt > counted.at) counted = null
+
         const saved = save.minigame('grimoire')
-        if (saved) readings.push(saved.spellsCastTotal)
-        if (counted !== null) readings.push(counted)
-        const known = readings.filter(n => Number.isFinite(n) && n >= 0)
-        return known.length ? Math.max(...known) : null
+        const total = counted ? counted.total : saved ? saved.spellsCastTotal : NaN
+        return total >= 0 && total < EXACT_BELOW ? total : null
+    }
+
+    //* currentSeason
+    // A season started from its biscuit shows a timer on it at once, a minute before
+    // the save knows. Null when one was running and is not any more: what follows it
+    // is up to the calendar.
+    function currentSeason() {
+        const { revision } = save.stats()
+        const crate = Array.from(
+            document.querySelectorAll<HTMLElement>('#toggleUpgrades .crate.upgrade')
+        ).find(c => SEASON_SWITCHES[c.getAttribute('data-id')] && c.querySelector('.pieTimer'))
+        const running = crate ? SEASON_SWITCHES[crate.getAttribute('data-id')] : ''
+        if (seasonSeen.revision !== revision) seasonSeen = { revision, running }
+        if (running) return running
+        return seasonSeen.running ? null : save.get().scalars.season
     }
 
     //* fateState
@@ -215,17 +248,17 @@ export const api = (function () {
         const cast = castTotal()
         if (!save.trusted() || cast === null || !s.run || !s.run.seed) return null
         if (misreadAt !== null && misreadAt === save.stats().revision) return null
+        const season = currentSeason()
         const effects = buffs.active().map(b => b.effect && b.effect.key)
+        // its drops look like golden cookies and do not count, so what does is unknown
+        if (season === null || effects.includes('cookie storm')) return null
         const products = live.readProducts()
         const aura = id => s.scalars.dragonAura === id || s.scalars.dragonAura2 === id
         return {
             seed: s.run.seed,
             cast,
-            season: s.scalars.season,
-            // a Cookie storm fills the screen with drops that do not count
-            shimmers: effects.includes('cookie storm')
-                ? 0
-                : live.readShimmers().filter(x => x.type !== 'reindeer').length,
+            season,
+            shimmers: live.readShimmers().filter(x => x.type !== 'reindeer').length,
             buildings: products.reduce((n, p) => n + (Number.isFinite(p.owned) ? p.owned : 0), 0),
             supremeIntellect:
                 (aura(SUPREME_INTELLECT) ? 1 : 0) +
@@ -323,7 +356,7 @@ export const api = (function () {
         lastCastAt = Date.now()
         settled = priced
         if (priced) {
-            if (total !== null) counted = total + 1
+            if (total !== null) counted = { total: total + 1, at: lastCastAt }
             known = { magic: Math.max(0, magicBefore - cost), at: lastCastAt }
         }
         const conjured = live.readShimmers().find(s => !onScreen.has(s.element))
@@ -427,6 +460,7 @@ export const api = (function () {
         knownRevision = null
         counted = null
         misreadAt = null
+        seasonSeen = { revision: null, running: null }
         lastCastAt = 0
         settled = false
         idleMagicBefore = null
