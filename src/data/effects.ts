@@ -6,6 +6,8 @@ export const api = (function () {
     // (loans/interest, luck/misery). Map exact localized headings to stable keys;
     // never classify effects from descriptive prose or partial name matches.
     // Columns: canonical name, French heading, multiplies production, protect.
+    // Devastation is not protected: modules/ruin.js renews it all day long, and there
+    // would never be a moment left to ascend in.
     const EFFECTS: [string, string, boolean, boolean][] = [
         ['Frenzy', 'Frénésie', true, true],
         ['Elder frenzy', 'Frénésie des anciennes', true, true],
@@ -14,7 +16,7 @@ export const api = (function () {
         ['Click frenzy', 'Frénésie de clics', false, true],
         ['Dragonflight', 'Vol de dragon', false, true],
         ['Cursed finger', 'Doigt maudit', false, true],
-        ['Devastation', 'Dévastation', false, true],
+        ['Devastation', 'Dévastation', false, false],
         ['Cookie storm', 'Tempête de cookies', false, true],
         ['Everything must go', 'Tout doit disparaître', false, true],
         ["Haggler's luck", 'Chance du marchandeur', false, true],

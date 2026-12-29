@@ -414,7 +414,7 @@ export const api = (function () {
     //* fillPlot
     // seeds are priced on the production showing, so not while a buff inflates it
     function fillPlot(s) {
-        if (live.readBuffs().length > 0) return false
+        if (buffs.foreign()) return false
         return s.empty.filter(tile => plantAt(FARM_CROP, tile)).length > 0
     }
 

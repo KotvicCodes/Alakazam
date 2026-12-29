@@ -98,11 +98,25 @@ test('Supreme Intellect promotes every slot, for better and for worse', () => {
     assert.ok(S.score(layout, { ...IDLE_RUN, promoted: true }).gain < S.score(layout, IDLE_RUN).gain)
 })
 
-test('a spirit that needs something Alakazam does not do is worth nothing', () => {
+test('Godzamok is worth what turning over cheap buildings brings in', () => {
     const S = boot({}).A.strategy.pantheon
-    const godzamok = S.score([GODZAMOK, -1, -1], IDLE_RUN)
-    assert.equal(godzamok.gain, 0)
-    assert.match(godzamok.terms[0].why, /selling combo/)
+    const idle = S.score([GODZAMOK, -1, -1], IDLE_RUN)
+    assert.equal(idle.gain, 0)
+    assert.match(idle.terms[0].why, /cheap enough/)
+
+    const ruinCps = [4e12, 2e12, 1e12]
+    const run = { ...IDLE_RUN, ruinCps }
+    assert.equal(S.score([GODZAMOK, -1, -1], run).gain, 4e12)
+    assert.equal(S.score([-1, -1, GODZAMOK], run).gain, 1e12)
+    assert.equal(S.score([-1, -1, GODZAMOK], { ...run, promoted: true }).gain, 2e12)
+    assert.equal(S.best(run).slots[0], GODZAMOK)
+})
+
+test('Muridal is worth more next to Godzamok', () => {
+    const S = boot({}).A.strategy.pantheon
+    const run = { ...IDLE_RUN, ruinCps: [4e12, 2e12, 1e12] }
+    const apart = S.score([GODZAMOK, -1, -1], run).gain + S.score([-1, MURIDAL, -1], run).gain
+    assert.ok(S.score([GODZAMOK, MURIDAL, -1], run).gain > apart)
 })
 
 test('Cyclius is scored at its current phase but never chosen', () => {

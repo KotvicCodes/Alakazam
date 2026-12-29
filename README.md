@@ -202,13 +202,14 @@ registers itself, so adding one is a file and a manifest line.
   pre-ascension sequence may touch.
 
 **Decisions** — `src/strategy/score.js` for purchases,
-`src/strategy/reserve.js` for what the bank is worth unspent, `src/strategy/ascend.js` for
-prestige, `src/strategy/dragon.js` for auras and `src/strategy/pantheon.js` for
-spirits. All pure functions over measured data, and the last two return the terms
-behind every score so the reasoning can be printed rather than trusted.
+`src/strategy/reserve.js` for what the bank is worth unspent, `src/strategy/ascend.js`
+for prestige, `src/strategy/ruin.js` for what is cheap enough to sell to Godzamok,
+`src/strategy/dragon.js` for auras and `src/strategy/pantheon.js` for spirits. All pure
+functions over measured data, and the last two return the terms behind every score so
+the reasoning can be printed rather than trusted.
 
 **Modules** — `src/modules/*`: autoclick, shimmers, wrinklers, seasons, purchase, lumps,
-grimoire, pantheon, dragon, garden, market, achievements, ascend, clones, gifts. Plus
+grimoire, pantheon, ruin, dragon, garden, market, achievements, ascend, clones, gifts. Plus
 `src/hud.js`.
 
 ## Autobuy Strategy
@@ -304,6 +305,12 @@ chains pay out of the bank link by link.
   whose bonus is a sine wave and whose cycle is longer than the swap budget. If the
   dragon is wearing Supreme Intellect the whole table changes, because it promotes
   every slot a tier, and that is the one place the two minigames meet.
+- **Godzamok**: with the Spirit of Ruin in the temple, every building sold adds up to
+  one percent to clicking for ten seconds. So the cheap buildings are sold in full
+  hundreds and bought straight back each time the bonus runs out, as long as the clicks
+  bring in at least twice what that costs and the bank covers it twenty times over.
+  Cursors, grandmas and buildings with a minigame are never sold. The pantheon knows
+  what this earns and slots the spirit when it beats the others.
 - **Golden cookies** — clicked immediately. Wrath cookies are held off while a
   combo is running, so a Clot or a Ruin cannot end it. Long buffs that are not a
   combo, such as Sugar blessing, do not hold them off. One conjured by a spell cast
@@ -380,7 +387,7 @@ trial, test coverage, and save-lifecycle contract.
 
 ## Future Improvements
 See [docs/ROADMAP.md](docs/ROADMAP.md) for remaining work, including
-golden cookie combos, seasons, challenge modes, and the stock market tick
+golden cookie combos, challenge modes, and the stock market tick
 oracle. Dragon automation, gift redemption, and permanent-slot reassignment are
 already implemented; the roadmap records their history.
 

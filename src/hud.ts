@@ -395,6 +395,12 @@ export const api = (function () {
             if (debug.wrinklers.unreadable) row('advice', 'pop them by hand', true)
         }
 
+        if (debug.ruin && debug.ruin.casts > 0) {
+            section('godzamok')
+            row('click bonus', debug.ruin.bonus > 0 ? `+${Math.round(debug.ruin.bonus * 100)}%` : 'none')
+            row('turned over', `${debug.ruin.sold} buildings`)
+        }
+
         if (debug.seasons && (debug.seasons.season || debug.seasons.santa !== null)) {
             section('season')
             row('now', debug.seasons.season || 'none')

@@ -20,6 +20,12 @@ export const api = (function () {
 
     const { identify: canonicalEffect } = window.Alakazam.data.effects
 
+    // Most icons are shared between a good and a bad effect, so they name nothing.
+    // This one belongs to Godzamok alone, and with the spirit at work it comes back
+    // every ten seconds, which is far too often to hover over it for its heading.
+    const RUIN = 'devastation'
+    const RUIN_ICON = { column: 23, row: 18 }
+
     // node identity avoids reusing cached names when a reset reuses buff0, and
     // allows old instances to be collected after removal.
     const names = new WeakMap()
@@ -58,6 +64,13 @@ export const api = (function () {
         return Math.min(1, Math.max(0, step / TIMER_STEPS))
     }
 
+    function nameOf(el) {
+        const known = names.get(el)
+        if (known) return known
+        const icon = offsetOf(el)
+        return icon && icon.column === RUIN_ICON.column && icon.row === RUIN_ICON.row ? RUIN : null
+    }
+
     //* active
     // every buff on screen, with whatever is known about it. `name` is null until
     // the tooltip has been read, which the tick below does within half a second.
@@ -65,8 +78,8 @@ export const api = (function () {
         return elements().map(el => ({
             id: el.id || '',
             element: el,
-            name: names.get(el) || null,
-            effect: canonicalEffect(names.get(el)),
+            name: nameOf(el),
+            effect: canonicalEffect(nameOf(el)),
             progress: progressOf(el)
         }))
     }
@@ -80,6 +93,14 @@ export const api = (function () {
 
     function hasProductionBuff() {
         return active().some(b => b.effect && b.effect.production)
+    }
+
+    //* foreign
+    // anything on screen besides Godzamok's click bonus. That one is made here, is on
+    // nearly all the time while the spirit is in the temple, and touches neither
+    // production nor prices, so nothing waits for it.
+    function foreign() {
+        return active().some(b => b.effect?.key !== RUIN)
     }
 
     function guardStatus() {
@@ -132,7 +153,7 @@ export const api = (function () {
 
     async function identify() {
         for (const el of elements()) {
-            if (!el.id || names.has(el)) continue
+            if (!el.id || nameOf(el)) continue
             const tip = await catalog.readTooltip(el, window.Alakazam.safety.scope('buffs'))
             // the lock is held elsewhere, or the tooltip has not drawn: try again
             if (!tip) return
@@ -156,6 +177,7 @@ export const api = (function () {
     return {
         active,
         named,
+        foreign,
         hasProductionBuff,
         remaining,
         progressOf,

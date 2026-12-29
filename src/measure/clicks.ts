@@ -21,6 +21,17 @@ export const api = (function () {
     let reason = 'Waiting for two saves.'
     let allowEstimate = true
 
+    //* the multiplier
+    // Click frenzy, Dragonflight and Godzamok multiply every click while they run, and
+    // the saved totals only know the sum. So what they multiplied by is averaged over
+    // the same saves with the same weights, and dividing one by the other leaves what
+    // clicks earn on their own.
+    let multiplier = 1
+    let multiplierSince = null
+    let multiplierSum = 0
+    let multiplierMs = 0
+    let meanMultiplier = 1
+
     function record(count) {
         if (Number.isFinite(count) && count > 0) dispatched += count
     }
@@ -37,6 +48,30 @@ export const api = (function () {
         lastDispatchAt = null
         reason = why
         allowEstimate = estimate
+        meanMultiplier = 1
+        multiplierSum = multiplierMs = 0
+    }
+
+    //* setMultiplier
+    // what clicks are multiplied by from this moment on
+    function setMultiplier(value, now = Date.now()) {
+        settleMultiplier(now)
+        multiplier = Number.isFinite(value) && value > 0 ? value : 1
+    }
+
+    function settleMultiplier(now) {
+        const ms = multiplierSince === null ? 0 : Math.max(0, now - multiplierSince)
+        multiplierSum += multiplier * ms
+        multiplierMs += ms
+        multiplierSince = now
+    }
+
+    // the mean since the last save, and a fresh start for the next one
+    function takeMultiplier(now) {
+        settleMultiplier(now)
+        const mean = multiplierMs > 0 ? multiplierSum / multiplierMs : multiplier
+        multiplierSum = multiplierMs = 0
+        return mean
     }
 
     function blend(current, sample) {
@@ -91,6 +126,7 @@ export const api = (function () {
             savedAt <= baseline.savedAt
         ) {
             reset('Waiting for two saves in this run.')
+            takeMultiplier(now)
             baseline = next
             return
         }
@@ -103,6 +139,8 @@ export const api = (function () {
             return
         }
         const first = samples === 0
+        const mean = takeMultiplier(now)
+        meanMultiplier = first || gainedCookies === 0 ? mean : blend(meanMultiplier, mean)
         // A newly saved zero interval proves inactivity. Clear the old combo
         // immediately; zero is a measured value and must not select a fallback.
         income =
@@ -134,6 +172,12 @@ export const api = (function () {
 
     function clickCps() {
         return income
+    }
+
+    //* plainClickCps
+    // the same without anything that multiplied it
+    function plainClickCps() {
+        return income / meanMultiplier
     }
 
     function estimatedRate() {
@@ -184,7 +228,9 @@ export const api = (function () {
     return {
         record,
         reset: resetRun,
+        setMultiplier,
         clickCps,
+        plainClickCps,
         clicksPerSecond,
         cookiesPerClick,
         effectiveCps,

@@ -110,7 +110,7 @@ export const api = (function () {
         // and holding off for those would waste every wrath cookie until they end.
         // An effect that cannot be named counts as a combo until it can.
         // reading it here rather than per shimmer keeps the hot path cheap.
-        const anyBuff = live.readBuffs().length > 0
+        const anyBuff = buffs.foreign()
         const buffed = anyBuff && (buffs.blocksAscension() || buffs.hasProductionBuff())
 
         for (const shimmer of shimmers) {

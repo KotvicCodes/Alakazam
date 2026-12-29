@@ -373,6 +373,38 @@ export const api = (function () {
         return sold
     }
 
+    //* trade
+    // the same bulk click on several buildings, a number of times each, inside one mode
+    // switch. For turning over hundreds of cheap buildings within a second, where
+    // checking every click against a redraw would take ten. The caller has to be able
+    // to afford all of it, and has to look at the counts afterwards.
+    async function trade(mode, bulk, orders, lease) {
+        await withBulk(
+            mode,
+            bulk,
+            async token => {
+                for (const { index, times } of orders) {
+                    const product = window.Alakazam.live.readProducts().find(p => p.index === index)
+                    if (!product) continue
+                    for (let i = 0; i < times; i++) {
+                        if (!token.valid() || currentMode() !== mode || currentAmount() !== bulk) return
+                        // the game may have replaced the node on the last click
+                        const node = product.element.isConnected
+                            ? product.element
+                            : document.getElementById('product' + index)
+                        if (node) simulateClick(node)
+                    }
+                    // one building per frame, so that nothing stutters
+                    await new Promise(resolve => setTimeout(resolve, 16))
+                }
+                // the counts are current at once, but the prices redraw with the next frame
+                observeRedraw(mode, bulk)
+                if (redraw) redraw.refresh = true
+            },
+            lease
+        )
+    }
+
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     window.Alakazam.act = window.Alakazam.act || ({} as typeof window.Alakazam.act)
     return {
@@ -382,6 +414,7 @@ export const api = (function () {
         withBulk,
         buy,
         sell,
+        trade,
         sumPrice,
         priceAfter,
         readBulkPrice,

@@ -390,6 +390,24 @@ test('reused buff instance ids do not retain a previous node identity', async ()
     assert.equal(h.A.buffs.hasProductionBuff(), true)
 })
 
+test('plain click income leaves out what multiplied the clicks', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    // half of the minute at five times the usual income, so three times on average
+    clicks.setMultiplier(5)
+    m.advance(30000)
+    clicks.setMultiplier(1)
+    m.advance(30000)
+    m.write({ cookieClicks: 600, handmadeCookies: 180000 })
+    assert.equal(clicks.clickCps(), 3000)
+    assert.equal(clicks.plainClickCps(), 1000)
+    // the averages move together, so the answer stays put
+    m.advance(60000)
+    m.write({ cookieClicks: 1200, handmadeCookies: 240000 })
+    assert.ok(clicks.clickCps() < 3000)
+    assert.ok(Math.abs(clicks.plainClickCps() - 1000) < 1e-6)
+})
+
 test('lifecycle reset hook clears estimates before the next measurement tick', () => {
     const m = meter()
     m.advance(60000)

@@ -6,6 +6,7 @@ export interface AlakazamAPI {
     dragon: typeof import('../src/modules/dragon').api
     wrinklers: typeof import('../src/modules/wrinklers').api
     seasons: typeof import('../src/modules/seasons').api
+    ruin: typeof import('../src/modules/ruin').api
     garden: typeof import('../src/modules/garden').api
     shimmers: typeof import('../src/modules/shimmers').api
     autoclick: typeof import('../src/modules/autoclick').api
@@ -61,6 +62,7 @@ export interface AlakazamAPI {
         milestones: typeof import('../src/strategy/milestones').api
         seasons: typeof import('../src/strategy/seasons').api
         fate: typeof import('../src/strategy/fate').api
+        ruin: typeof import('../src/strategy/ruin').api
         pantheon: typeof import('../src/strategy/pantheon').api
     }
 }
