@@ -93,6 +93,9 @@ export const api = (function () {
         185: 'fools',
         209: 'easter'
     }
+    // when the player last did something the save has yet to hear of
+    const touched = { save: -Infinity, season: -Infinity }
+    let casting = false
     // the save revision a prediction last failed at; see cast
     let misreadAt = null
     const fates = new WeakMap<Element, { effect: string; backfire: boolean }>()
@@ -204,6 +207,28 @@ export const api = (function () {
         return Number.isFinite(shown) && shown > 0 ? shown : spellCost(spell, magicM, discount)
     }
 
+    //* watchPlayer
+    // The save is up to a minute behind, and a closed panel says nothing. So a spell
+    // cast by hand, another save loaded or a season switched is noted as it happens, and
+    // whatever it changed is unknown until the panel or a save has it.
+    function watchPlayer(event) {
+        const target = event.target as HTMLElement
+        const now = Date.now()
+        if (target?.closest?.('[id^="grimoireSpell"]') && !casting) counted = { total: NaN, at: now }
+        const biscuit = target?.closest?.('#toggleUpgrades .crate.upgrade')
+        if (biscuit && SEASON_SWITCHES[biscuit.getAttribute('data-id')]) touched.season = now
+        // a save is loaded from a file, or pasted into a prompt. The prompt that exports
+        // one looks the same, and mistaking it costs a minute without a forecast.
+        const pasted = target?.closest?.('#promptOption0') && document.getElementById('textareaPrompt')
+        if (pasted || (event.type === 'change' && target?.id === 'FileLoadInput')) touched.save = now
+    }
+
+    //* unsaved
+    // whether the newest save is from before something happened
+    function unsaved(at) {
+        return !(save.stats().savedAt > at)
+    }
+
     //* castTotal
     // how many spells this save has ever cast, which is the half of the seed that
     // moves. The newest reading wins and not the largest, because loading an older
@@ -214,8 +239,8 @@ export const api = (function () {
         // "Spells cast: 3 (total: 1,234)", in whichever language
         const label = /\(([^)]*)\)/.exec((info && info.innerText) || '')
         const shown = label ? firstNumberIn(label[1]) : NaN
-        // a cast made here takes a moment to be drawn
-        const undrawn = counted && shown < counted.total && now - counted.at < REDRAW_MS
+        // a cast takes a moment to be drawn
+        const undrawn = counted && !(shown >= counted.total) && now - counted.at < REDRAW_MS
         if (Number.isFinite(shown) && shown >= 0 && !undrawn) counted = { total: shown, at: now }
         else if (counted && save.stats().savedAt > counted.at) counted = null
 
@@ -236,6 +261,8 @@ export const api = (function () {
         const running = crate ? SEASON_SWITCHES[crate.getAttribute('data-id')] : ''
         if (seasonSeen.revision !== revision) seasonSeen = { revision, running }
         if (running) return running
+        // with Eternal seasons there is no timer to see
+        if (touched.season > -Infinity && unsaved(touched.season)) return null
         return seasonSeen.running ? null : save.get().scalars.season
     }
 
@@ -248,10 +275,12 @@ export const api = (function () {
         const cast = castTotal()
         if (!save.trusted() || cast === null || !s.run || !s.run.seed) return null
         if (misreadAt !== null && misreadAt === save.stats().revision) return null
+        if (touched.save > -Infinity && unsaved(touched.save)) return null
         const season = currentSeason()
         const effects = buffs.active().map(b => b.effect && b.effect.key)
-        // its drops look like golden cookies and do not count, so what does is unknown
-        if (season === null || effects.includes('cookie storm')) return null
+        // its drops look like golden cookies and do not count, so what does is unknown. A
+        // buff not named yet may be one.
+        if (season === null || effects.some(e => !e || e === 'cookie storm')) return null
         const products = live.readProducts()
         const aura = id => s.scalars.dragonAura === id || s.scalars.dragonAura2 === id
         return {
@@ -352,7 +381,12 @@ export const api = (function () {
         const total = castTotal()
         const cost = spellPrice(spell, 0)
         const onScreen = new Set(live.readShimmers().map(s => s.element))
-        simulateClick(button)
+        casting = true
+        try {
+            simulateClick(button)
+        } finally {
+            casting = false
+        }
         lastCastAt = Date.now()
         settled = priced
         if (priced) {
@@ -465,6 +499,9 @@ export const api = (function () {
         settled = false
         idleMagicBefore = null
     }
+
+    document.addEventListener('click', watchPlayer, true)
+    document.addEventListener('change', watchPlayer, true)
 
     registry.register({ name: 'grimoire', interval: INTERVAL_MS, reset, tick })
 

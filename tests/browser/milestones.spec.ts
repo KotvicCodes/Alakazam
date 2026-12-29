@@ -145,10 +145,11 @@ test('milk is as strong as the game makes it', async ({ game }: Record<string, a
         for (let id = 40; id < 60; id++) Game.Win(Game.AchievementsById[id].name)
         const out = []
         for (const santa of [0, 1])
-            for (const aura of [0, 1, 20])
+            for (const aura of [0, 1, 18, 20])
                 for (const slot of [-1, 0, 1, 2]) {
                     Game.UpgradesById[166].bought = santa
                     Game.dragonAura = aura
+                    Game.dragonLevel = 24
                     temple.slot = [-1, -1, -1]
                     for (const god of Object.values<any>(temple.gods)) god.slot = -1
                     if (slot !== -1) temple.slotGod(temple.gods.mother, slot)
@@ -157,6 +158,7 @@ test('milk is as strong as the game makes it', async ({ game }: Record<string, a
                     const ours = Alakazam.strategy.milestones.milkStrength({
                         upgrades: { 166: { bought: santa } },
                         auras: [aura, 0],
+                        dragonLevel: 24,
                         slots: temple.slot
                     })
                     if (Math.abs(ours - theirs) > 1e-6) out.push({ santa, aura, slot, ours, theirs })
@@ -170,7 +172,7 @@ test('an upgrade adds to its building what the goal says', async ({ game }: Reco
     const wrong = await game.evaluate(() => {
         const M = Alakazam.data.milestones
         const out = []
-        const check = (index, owned, id, setup: number[] = []) => {
+        const check = (index, owned, ids: number[], setup: number[] = []) => {
             for (const u of Object.values<any>(Game.Upgrades)) u.bought = 0
             for (const other of setup) Game.UpgradesById[other].bought = 1
             Game.ObjectsById.forEach(o => (o.amount = 0))
@@ -194,20 +196,82 @@ test('an upgrade adds to its building what the goal says', async ({ game }: Reco
             const at = goal.needs[index]
             const clicks = goals(1).gain - goal.gain
             const ours = [(goal.gain - (at - owned) * cps) / at, clicks]
-            Game.UpgradesById[id].bought = 1
+            for (const id of ids) Game.UpgradesById[id].bought = 1
             const theirs = [building.cps(building) - cps, click() - perClick]
             if (ours.some((x, i) => Math.abs(x - theirs[i]) > 1e-6 * Math.max(1, Math.abs(theirs[i]))))
-                out.push({ index, id, setup, ours, theirs })
+                out.push({ index, ids, setup, ours, theirs })
         }
         const cursors = M.CURSOR_TIERS.map(t => t.id)
-        M.CURSOR_TIERS.forEach((t, i) => check(0, t.at - 1, t.id, cursors.slice(0, i)))
-        check(0, 99, 5, [0, 1, 2, 3, 4, 768])
+        // the first two come together
+        check(0, 0, [0, 1])
+        M.CURSOR_TIERS.forEach((t, i) => i > 0 && check(0, t.at - 1, [t.id], cursors.slice(0, i)))
+        // and through everything that multiplies a click
+        check(0, 99, [5], [0, 1, 2, 3, 4, 164, 225, 290, 649])
+        check(0, 99, [5], [0, 1, 2, 3, 4, 768])
         for (const index of [2, 7, 19]) {
             const ids = M.TIER_UPGRADES[index]
-            check(index, 24, ids[2])
-            check(index, 24, ids[2], [M.UNSHACKLED_BUILDINGS[index]])
-            check(index, 24, ids[2], [M.UNSHACKLED_BUILDINGS[index], M.UNSHACKLED_TIERS[2]])
+            check(index, 24, [ids[2]])
+            check(index, 24, [ids[2]], [M.UNSHACKLED_BUILDINGS[index]])
+            check(index, 24, [ids[2]], [M.UNSHACKLED_BUILDINGS[index], M.UNSHACKLED_TIERS[2]])
         }
+        return out
+    })
+    expect(wrong).toEqual([])
+})
+
+test('prices and clicks are changed by all the game changes them by', async ({
+    game
+}: Record<string, any>) => {
+    await minigame(game, 'Temple')
+    const wrong = await game.evaluate(() => {
+        const M = Alakazam.data.milestones
+        const S = Alakazam.strategy.milestones
+        const temple = Game.Objects.Temple.minigame
+        const cursors = Game.Objects.Cursor
+        const out = []
+        const check = (name, ids: number[] = [], run: Record<string, any> = {}) => {
+            for (const u of Object.values<any>(Game.Upgrades)) u.bought = 0
+            for (const id of ids) Game.UpgradesById[id].bought = 1
+            Game.killBuffs()
+            cursors.amount = 250
+            cursors.level = run.cursorLevel || 0
+            Game.ascensionMode = run.ascensionMode || 0
+            Game.dragonAura = run.aura || 0
+            Game.dragonLevel = run.dragonLevel ?? 27
+            temple.slot = [-1, -1, -1]
+            for (const god of Object.values<any>(temple.gods)) god.slot = -1
+            if (run.slot !== undefined) temple.slotGod(temple.gods.labor, run.slot)
+            const view = {
+                upgrades: Game.UpgradesById,
+                ascensionMode: Game.ascensionMode,
+                auras: [Game.dragonAura, 0],
+                dragonLevel: Game.dragonLevel,
+                slots: temple.slot,
+                cursors: 250,
+                cursorLevel: cursors.level
+            }
+            const share = u => u.getPrice() / u.basePrice
+            const [tier, biscuit] = [Game.UpgradesById[M.TIER_UPGRADES[19][5]], Game.UpgradesById[334]]
+            const ours = [
+                S.upgradePrice(view),
+                S.upgradePrice(view, { cookie: true }),
+                S.clickStrength(view)
+            ]
+            const theirs = [share(tier), share(biscuit), Game.mouseCps()]
+            if (biscuit.pool !== 'cookie' || ours.some((x, i) => Math.abs(x / theirs[i] - 1) > 1e-6))
+                out.push({ name, ours, theirs })
+        }
+        const discounts = [...Object.keys(M.DISCOUNTS).map(Number), 368, 287]
+        const boosts = Object.keys(M.CLICK_BOOSTS).map(Number)
+        check('nothing')
+        for (const id of [...discounts, ...boosts]) check(id, [id])
+        const all = [...discounts, ...boosts, 719]
+        check('gloves', all, { cursorLevel: 14 })
+        check('better gloves', [...all, 720], { cursorLevel: 14 })
+        check('born again', [...all, 720], { cursorLevel: 14, ascensionMode: 1 })
+        for (const aura of [2, 6, 18, 20]) check(`aura ${aura}`, all, { aura, slot: 1 })
+        check('nothing to lend yet', all, { aura: 18, dragonLevel: 5 })
+        for (const slot of [0, 1, 2]) check(`slot ${slot}`, [], { slot })
         return out
     })
     expect(wrong).toEqual([])

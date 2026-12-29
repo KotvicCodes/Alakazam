@@ -630,9 +630,7 @@ export const api = (function () {
     // have the wrinkler module collect them, a few times at most: a set that will
     // not go away is the player's to deal with, as it was before it could be popped
     function popHoard(current) {
-        if (current.pops >= POP_ATTEMPTS || !wrinklers.requestCollect()) return false
-        current.pops++
-        return true
+        return current.pops < POP_ATTEMPTS && wrinklers.requestCollect(() => current.pops++)
     }
 
     function hoardSafe(confirming = false) {
