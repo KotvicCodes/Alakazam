@@ -1,4 +1,4 @@
-const { test, expect, minigame } = require('./fixtures.ts')
+const { test, expect, minigame, publish } = require('./fixtures.ts')
 
 test('predicted fates match what the game actually conjures', async ({ game }: Record<string, any>) => {
     test.slow()
@@ -174,4 +174,54 @@ test('magic is tracked while the grimoire is closed', async ({ game }: Record<st
     // the frozen bar is what the module used to act on
     expect(actual - shown).toBeGreaterThan(0)
     expect(Math.abs(estimated - actual)).toBeLessThan(1)
+})
+
+test('whatever the save has not heard of yet stops the forecast', async ({
+    game
+}: Record<string, any>) => {
+    await minigame(game, 'Wizard tower')
+    await game.evaluate(() => {
+        Game.Objects['Wizard tower'].amount = 100
+        Game.Upgrades['Season switcher'].bought = 1
+        Game.Upgrades['Eternal seasons'].bought = 1
+        for (const season of Object.values<any>(Game.seasons)) Game.Unlock(season.trigger)
+        Game.cookies = Game.cookiesEarned = 1e30
+        Game.RebuildUpgrades()
+    })
+    const forecast = () => game.evaluate(() => Alakazam.grimoire.forecast(3).length)
+    const settle = async () => {
+        // a save is newer by the clock it is stamped with
+        await game.waitForTimeout(50)
+        await publish(game)
+        expect(await forecast()).toBe(3)
+    }
+    await settle()
+
+    // the panel is closed before anything could read the new count off it
+    await game.evaluate(() => {
+        const grimoire = Game.Objects['Wizard tower'].minigame
+        grimoire.computeMagicM()
+        grimoire.magic = grimoire.magicM
+        document.getElementById('grimoireSpell1').click()
+        Game.Objects['Wizard tower'].switchMinigame(0)
+    })
+    expect(await game.evaluate(() => Game.Objects['Wizard tower'].minigame.spellsCastTotal)).toBe(1)
+    expect(await forecast()).toBe(0)
+    await game.evaluate(() => Game.killShimmers())
+    await settle()
+
+    await game.evaluate(() =>
+        document.querySelector<HTMLElement>('#toggleUpgrades .crate[data-id="184"]').click()
+    )
+    expect(await game.evaluate(() => Game.season)).toBe('valentines')
+    expect(await forecast()).toBe(0)
+    await settle()
+
+    await game.evaluate(() => {
+        const save = Game.WriteSave(1)
+        Game.ImportSave()
+        document.querySelector<HTMLTextAreaElement>('#textareaPrompt').value = save
+        document.getElementById('promptOption0').click()
+    })
+    expect(await forecast()).toBe(0)
 })
