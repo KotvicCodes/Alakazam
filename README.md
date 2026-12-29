@@ -275,6 +275,9 @@ chains pay out of the bank link by link.
   wood chips to triple mutation chances while hunting. Crops that pay cookies
   are capped by the bank, so ripe ones wait for a bank that covers them, or for
   their last tick.
+  Once every seed is unlocked it fills the full plot for its achievement and then
+  sacrifices the garden, once, for ten sugar lumps and cheaper seeds. A log finished
+  a second time is kept, and the plot grows wheat on clay.
 - **Wrinklers**: lets a full set feed, then pops it once it holds enough to be worth
   the empty slots, and always before an ascension. Shiny ones return three times as
   much and are kept until the run ends. Also earns Wrinkler poker.

@@ -19,6 +19,7 @@ export const api = (function () {
         gifts: ['GiftSend', 'GiftSendReady', 'GiftRedeem', 'GiftRedeemed'],
         ascend: ['Ascend', 'Reincarnate', 'PickPermaUpgrade', 'ExportSave'],
         dragon: ['PickDragonAura'],
+        garden: ['SacrificeGarden'],
         lumps: ['SpendLump']
     }
 
@@ -45,6 +46,18 @@ export const api = (function () {
         )
     }
 
+    //* promptName
+    // Most prompts carry a name in their id. The one that sacrifices the garden has
+    // none, and is told apart by what its confirm button would do.
+    function promptName(node) {
+        if (!node) return ''
+        if (node.id) return node.id.slice(13)
+        const confirm = document.getElementById('promptOption0')
+        return /\bminigame\.convert\(\)/.test(confirm?.getAttribute('onclick') || '')
+            ? 'SacrificeGarden'
+            : ''
+    }
+
     function ownsPrompt(owner, name?: any) {
         const node = prompt()
         return !!(
@@ -52,7 +65,7 @@ export const api = (function () {
             promptOwner &&
             promptOwner.owner === owner &&
             promptOwner.node === node &&
-            (!name || node.id === 'promptContent' + name)
+            (!name || promptName(node) === name)
         )
     }
 
@@ -150,11 +163,11 @@ export const api = (function () {
                 if (promptLease && !cleanup && !promptLease.valid()) throw cancelled()
                 const before = prompt()
                 if (before && !ownsPrompt(owner)) throw cancelled()
-                if (before && !(expected[owner] || []).includes(before.id.slice(13))) throw cancelled()
+                if (before && !(expected[owner] || []).includes(promptName(before))) throw cancelled()
                 const result = window.Alakazam.input[method](...args)
                 const after = prompt()
                 if (after !== before) {
-                    if (after && (expected[owner] || []).includes(after.id.slice(13))) {
+                    if (after && (expected[owner] || []).includes(promptName(after))) {
                         promptOwner = { owner, node: after }
                     } else if (!after) promptOwner = null
                 }
@@ -208,7 +221,7 @@ export const api = (function () {
         const finish = () => {
             try {
                 if (!task.active && ownsPrompt(mod.name)) {
-                    const name = prompt().id.slice(13)
+                    const name = promptName(prompt())
                     // Gifts dismiss completed Wrap results only after persisting
                     // their code. Failed storage must leave that result visible.
                     if (name === 'GiftSendReady') return

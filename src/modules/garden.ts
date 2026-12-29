@@ -28,6 +28,12 @@ export const api = (function () {
 
     let lastActionAt = 0
 
+    // ids from Cookie Clicker 2.058
+    const EDEN = 380
+    // the tool that sacrifices the garden, unlocked only by a complete seed log
+    const SACRIFICE_TOOL = 'gardenTool-3'
+    const FARM_CROP = 'bakerWheat'
+
     //! Reading the plot
 
     function unlockedKeys(garden) {
@@ -62,6 +68,7 @@ export const api = (function () {
             total: plants.PLANTS.length,
             complete: unlocked.length >= plants.PLANTS.length,
             soil: garden.soil,
+            sacrificed: garden.convertTimes > 0,
             frozen: garden.frozen,
             occupied,
             empty,
@@ -346,18 +353,99 @@ export const api = (function () {
         return chosen.map((tile, i) => ({ key: nursery.missing[i], tile }))
     }
 
-    //* preferWoodChips
+    //* preferSoil
     // wood chips triple the mutation rate at the cost of how much the plants
     // themselves produce, which is the right trade while hunting for seeds and the
-    // wrong one once the log is complete.
-    function preferWoodChips(s) {
-        if (s.complete) return
-        const woodChips = plants.SOILS.find(soil => soil.key === 'woodChips')
-        if (!woodChips || s.soil === woodChips.id) return
-        const el = document.getElementById('gardenSoil-' + woodChips.id)
+    // wrong one once the log is complete. Clay is the other way round.
+    function preferSoil(s) {
+        const soil = plants.SOILS.find(soil => soil.key === (s.complete ? 'clay' : 'woodChips'))
+        if (!soil || s.soil === soil.id) return
+        const el = document.getElementById('gardenSoil-' + soil.id)
         if (!el || (el.classList && el.classList.contains('disabled'))) return
         simulateClick(el)
-        console.log('Alakazam: switching the garden to wood chips to triple mutation chances')
+        console.log(
+            s.complete
+                ? 'Alakazam: switching the garden to clay for stronger crops'
+                : 'Alakazam: switching the garden to wood chips to triple mutation chances'
+        )
+    }
+
+    //! With every seed unlocked
+    // A finished seed log is worth more given up than kept, once: ten sugar lumps,
+    // an achievement, and seeds that cost less and grow faster from then on. The
+    // hunt then starts over from one seed.
+    //
+    // Before that, the full 6x6 plot is filled once for an achievement of its own.
+    // A log finished a second time is kept, and the plot grows wheat: a tile of it on
+    // clay bakes about 1.75 minutes of production over its life and costs one.
+
+    //* openTiles
+    // The plot grows the moment the farm levels, and the save hears of it later. A
+    // garden given up in between would lose the full plot it was about to have.
+    function openTiles() {
+        let count = 0
+        for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+                if (tileEl(x, y)?.style.display === 'block') count++
+            }
+        }
+        return count
+    }
+
+    //* edenLeft
+    function edenLeft() {
+        const { achievements } = save.get()
+        return (
+            save.trusted() &&
+            openTiles() === SIZE * SIZE &&
+            Array.isArray(achievements) &&
+            achievements.length > EDEN &&
+            !achievements[EDEN]
+        )
+    }
+
+    //* sacrifice
+    // Everything is checked against the page and not the save, which lags: the tool
+    // locks itself the moment the log is gone.
+    function sacrifice() {
+        const { ownsPrompt } = window.Alakazam.safety
+        const ready = () => {
+            const tool = document.getElementById(SACRIFICE_TOOL)
+            return tool && !tool.classList.contains('locked') ? tool : null
+        }
+        const tool = ready()
+        if (!tool) return false
+        simulateClick(tool)
+        // anything else that happens to be open has a first button too
+        if (!ownsPrompt('garden', 'SacrificeGarden')) return false
+        simulateClick(document.getElementById('promptOption0'))
+        if (ready()) return false
+        console.log('Alakazam: sacrificed the finished garden for ten sugar lumps')
+        return true
+    }
+
+    //* fillPlot
+    // seeds are priced on the production showing, so not while a buff inflates it. A
+    // buff nobody has named yet might, and is named within a second or so.
+    function fillPlot(s) {
+        if (buffs.active().some(b => !b.effect || b.effect.production)) return false
+        return s.empty.filter(tile => plantAt(FARM_CROP, tile)).length > 0
+    }
+
+    function finished(s) {
+        // a crop about to die still counts as a harvest if it is taken first. They were
+        // planted together and go together, so all of them now or most of them never.
+        const taken = s.occupied.filter(
+            tile => tile.plant?.key === FARM_CROP && isDying(tile) && harvest(tile, 'is about to die')
+        )
+        if (taken.length > 0) return true
+        if (edenLeft()) return fillPlot(s)
+        return s.sacrificed ? fillPlot(s) : sacrifice()
+    }
+
+    function finishedGoal(s) {
+        if (edenLeft()) return 'filling the whole plot'
+        return s.sacrificed ? 'growing wheat' : 'sacrificing the garden'
     }
 
     //! Tick
@@ -373,7 +461,11 @@ export const api = (function () {
             soil: s.soil,
             occupied: s.occupied.length,
             empty: s.empty.length,
-            goal: goal ? `${goal.plant.name} (${goal.recipe.chance}% per tick)` : 'none reachable'
+            goal: s.complete
+                ? finishedGoal(s)
+                : goal
+                  ? `${goal.plant.name} (${goal.recipe.chance}% per tick)`
+                  : 'none reachable'
         }
 
         if (s.frozen) return
@@ -392,7 +484,8 @@ export const api = (function () {
         // acting more often than that achieves nothing
         if (Date.now() - lastActionAt < 30000) return
 
-        preferWoodChips(s)
+        // the soil matters only to a garden that will stand for a while
+        if (!s.complete || s.sacrificed) preferSoil(s)
 
         // harvest anything finished and worth taking
         for (const tile of s.occupied) {
@@ -400,6 +493,11 @@ export const api = (function () {
             if (!why) continue
             if (!harvest(tile, why)) continue
             lastActionAt = Date.now()
+            return
+        }
+
+        if (s.complete) {
+            if (finished(s)) lastActionAt = Date.now()
             return
         }
 

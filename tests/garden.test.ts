@@ -608,3 +608,23 @@ test('a locked cookie crop is harvested for its seed whatever the bank holds', a
     await h.tick()
     assert.equal(h.live.unlocked.has(8), true)
 })
+
+test('the goal follows a finished seed log', async () => {
+    const all = Array.from({ length: 34 }, (_, i) => i)
+    const goal = async (opts, won?) => {
+        const { A, debug } = boot({
+            save: fx.save({
+                levels: { 2: opts.level || 9 },
+                amounts: { 2: 300 },
+                ...(won ? { achievements: won } : {}),
+                minigames: { 2: fx.garden({ unlocked: all, ...opts }) }
+            }).raw
+        })
+        await A.store.ready('t')
+        await A.registry.get('garden').tick()
+        return debug().garden.goal
+    }
+    // a small plot cannot be filled for the achievement, so it is not waited for
+    assert.equal(await goal({ level: 5 }), 'sacrificing the garden')
+    assert.equal(await goal({ level: 5, sacrificed: 1 }), 'growing wheat')
+})

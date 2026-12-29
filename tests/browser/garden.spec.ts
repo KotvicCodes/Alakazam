@@ -1,0 +1,162 @@
+const { test, expect, minigame, publish } = require('./fixtures.ts')
+
+const EDEN = 'In the garden of Eden (baby)'
+
+// a finished seed log on a full size plot
+async function finish(
+    game,
+    { eden = true, sacrificed = 0, soil = 4, level = 9 }: Record<string, any> = {}
+) {
+    await minigame(game, 'Farm')
+    await game.evaluate(
+        ({ eden, sacrificed, soil, level, name }) => {
+            const farm = Game.Objects.Farm
+            farm.amount = 300
+            farm.level = level
+            Game.lumps = 0
+            Game.lumpsTotal = 1
+            Game.cookies = 1e12
+            Game.cookiesEarned = 1e12
+            const garden = farm.minigame
+            garden.nextStep = Date.now() + 1e9
+            // a tick on the way in may have grown a weed
+            for (const tile of garden.plot.flat()) tile[0] = tile[1] = 0
+            garden.soil = soil
+            garden.nextSoil = 0
+            garden.convertTimes = sacrificed
+            for (const plant of Object.values<any>(garden.plants)) garden.unlockSeed(plant)
+            Game.Achievements[name].won = eden ? 1 : 0
+            garden.buildPanel()
+            garden.buildPlot()
+            Alakazam.store.setSetting('enabled', true)
+        },
+        { eden, sacrificed, soil, level, name: EDEN }
+    )
+    // a rebuilt panel shows every soil as locked until the game next draws it
+    await game.waitForFunction(
+        () => !document.getElementById('gardenSoil-2').classList.contains('disabled')
+    )
+    await publish(game)
+}
+
+const tick = game => game.evaluate(() => Alakazam.registry.get('garden').tick())
+const state = game =>
+    game.evaluate(name => {
+        const garden = Game.Objects.Farm.minigame
+        return {
+            seeds: garden.plantsUnlockedN,
+            times: garden.convertTimes,
+            lumps: Game.lumps,
+            soil: garden.soil,
+            planted: garden.plot.flat().filter(tile => tile[0] === 1).length,
+            eden: Game.Achievements[name].won,
+            prompt: Game.promptOn
+        }
+    }, EDEN)
+
+test('a finished garden is sacrificed once, through the game prompt', async ({
+    game
+}: Record<string, any>) => {
+    await finish(game)
+    await tick(game)
+    expect(await state(game)).toMatchObject({ seeds: 1, times: 1, lumps: 10, prompt: 0 })
+    expect(await game.evaluate(() => Game.Achievements['Seedless to nay'].won)).toBe(1)
+    // the save still describes the finished garden, and must not be believed
+    await game.evaluate(() => {
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ times: 1, lumps: 10, prompt: 0 })
+})
+
+test('the full plot is planted for its achievement before the sacrifice', async ({
+    game
+}: Record<string, any>) => {
+    await finish(game, { eden: false })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 36, eden: 1, times: 0, seeds: 34 })
+    await publish(game)
+    await game.evaluate(() => {
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ times: 1, seeds: 1, lumps: 10 })
+})
+
+test('a garden finished again is kept and grows wheat on clay', async ({
+    game
+}: Record<string, any>) => {
+    await finish(game, { sacrificed: 1 })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 36, soil: 2, seeds: 34, times: 1, prompt: 0 })
+})
+
+test('a prompt of the player is never answered', async ({ game }: Record<string, any>) => {
+    await finish(game)
+    const open = await game.evaluate(async () => {
+        window.refusedClicks = 0
+        Game.Prompt('<h3>Yours</h3>', [['Yes', 'window.refusedClicks++;'], 'No'])
+        await Alakazam.registry.get('garden').tick()
+        const { ownsPrompt } = Alakazam.safety
+        return { on: Game.promptOn, clicks: window.refusedClicks, owned: ownsPrompt('garden') }
+    })
+    expect(open).toEqual({ on: 1, clicks: 0, owned: false })
+    expect(await state(game)).toMatchObject({ seeds: 34, times: 0 })
+})
+
+test('a farm level the save has not caught up with still counts for the achievement', async ({
+    game
+}: Record<string, any>) => {
+    await finish(game, { eden: false, level: 8 })
+    await game.evaluate(() => {
+        Game.Objects.Farm.level = 9
+        Game.Objects.Farm.minigame.buildPlot()
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ times: 0, seeds: 34, planted: 30 })
+    await publish(game)
+    await game.evaluate(() => {
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 36, eden: 1, times: 0 })
+})
+
+for (const [buff, planted] of <[string, number][]>[
+    ['sugar blessing', 36],
+    ['frenzy', 0]
+]) {
+    test(`a ${buff} ${planted ? 'does not hold' : 'holds'} planting back`, async ({
+        game
+    }: Record<string, any>) => {
+        await finish(game, { sacrificed: 1 })
+        const named = await game.evaluate(async buff => {
+            Game.gainBuff(buff, 3600, 7)
+            await Alakazam.registry.get('buffs').tick()
+            return Alakazam.buffs.active().map(b => b.effect?.key)
+        }, buff)
+        expect(named).toEqual([buff])
+        await tick(game)
+        expect(await state(game)).toMatchObject({ planted })
+    })
+}
+
+test('wheat about to die is all harvested in one pass', async ({ game }: Record<string, any>) => {
+    await finish(game, { sacrificed: 1 })
+    const before = await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        for (const tile of garden.plot.flat()) {
+            tile[0] = 1
+            tile[1] = 99
+        }
+        garden.buildPlot()
+        return garden.harvests
+    })
+    await publish(game)
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 0 })
+    expect(await game.evaluate(() => Game.Objects.Farm.minigame.harvests)).toBe(before + 36)
+})
