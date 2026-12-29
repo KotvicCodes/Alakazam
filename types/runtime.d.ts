@@ -38,6 +38,7 @@ export interface AlakazamAPI {
         heavenly: typeof import('../src/data/heavenly').api
         effects: typeof import('../src/data/effects').api
         buildings: typeof import('../src/data/buildings').api
+        milestones: typeof import('../src/data/milestones').api
         plants: typeof import('../src/data/plants').api
         gods: typeof import('../src/data/gods').api
         clones: typeof import('../src/data/clones').api
@@ -54,6 +55,7 @@ export interface AlakazamAPI {
         dragon: typeof import('../src/strategy/dragon').api
         ascend: typeof import('../src/strategy/ascend').api
         reserve: typeof import('../src/strategy/reserve').api
+        milestones: typeof import('../src/strategy/milestones').api
         fate: typeof import('../src/strategy/fate').api
         pantheon: typeof import('../src/strategy/pantheon').api
     }

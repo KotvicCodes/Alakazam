@@ -129,9 +129,19 @@ export const api = (function () {
             }
         }
 
+        const saved = save.trusted() ? save.get() : null
         return {
             timestamp: Date.now(),
             reserve,
+            // which milestones are left, and how much milk is worth
+            won: saved?.achievements || null,
+            owned: saved?.upgrades || null,
+            ascensionMode: saved?.scalars.ascensionMode,
+            auras: saved ? [saved.scalars.dragonAura, saved.scalars.dragonAura2] : [],
+            dragonLevel: saved?.scalars.dragonLevel,
+            // Aura gloves makes a click worth more for every level of the cursors
+            cursorLevel: (saved && save.building(0)?.level) || 0,
+            slots: (saved && save.minigame('pantheon')?.slots) || [],
             ...globals,
             cookies: balance,
             // passive production is what the game shows; clicking is measured on
