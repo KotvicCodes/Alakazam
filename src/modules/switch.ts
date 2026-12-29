@@ -18,9 +18,14 @@ export const api = (function () {
     // a switch the player turned on is never touched.
     const MINE_KEY = 'goldenSwitchOn'
 
+    // a claim on the bank lasts this long unless it is renewed, so that it cannot
+    // outlive a module that was switched off in the middle of a combo
+    const CLAIM_MS = 3 * INTERVAL_MS
+
     let samples = []
     let last = null
     let uses = 0
+    let claimedUntil = 0
 
     function crate(id) {
         return document.querySelector<HTMLElement>(`#toggleUpgrades .crate.upgrade[data-id="${id}"]`)
@@ -42,6 +47,13 @@ export const api = (function () {
     // what turning it off again is going to cost, so that nothing else spends it
     function holding() {
         return mine() ? PRICE_S * live.readGlobals().cps : 0
+    }
+
+    //* claiming
+    // whether the bank is spoken for while a combo is being weighed or saved up for.
+    // Buying on through it would hide how fast the bank fills, and then spend it.
+    function claiming() {
+        return Date.now() < claimedUntil
     }
 
     //* goldensOff
@@ -92,6 +104,7 @@ export const api = (function () {
         if (seconds === 0) {
             samples = []
             last = null
+            claimedUntil = 0
             // the way back is an hour of production too, and a Frenzy makes that seven
             if (mine() && !buffs.comboRunning() && (await flip(ON, OFF)))
                 console.log('Alakazam: golden switch off, the combo is over')
@@ -101,15 +114,18 @@ export const api = (function () {
 
         const { cookies, cps } = live.readGlobals()
         sample(Date.now(), cookies)
+        const rate = rateOf(samples)
         const { baseCps } = income.stats()
         const { worth } = weigh({
-            rate: rateOf(samples),
+            rate,
             cps,
             baseCps: baseCps > 0 ? baseCps : cps,
             seconds,
             bonus: bonusOf(upgrades)
         })
+        claimedUntil = worth || rate === 0 ? Date.now() + CLAIM_MS : 0
         if (!worth || !(await flip(OFF, ON))) return
+        claimedUntil = 0
         uses++
         console.log('Alakazam: golden switch on for the combo')
     }
@@ -117,10 +133,11 @@ export const api = (function () {
     function reset() {
         samples = []
         last = null
+        claimedUntil = 0
     }
 
     registry.register({ name: 'goldenSwitch', interval: INTERVAL_MS, reset, tick })
 
-    return { isOn, holding, goldensOff }
+    return { isOn, holding, claiming, goldensOff }
 })()
 window.Alakazam.goldenSwitch = api

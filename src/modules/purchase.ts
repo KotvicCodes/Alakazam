@@ -313,13 +313,14 @@ export const api = (function () {
         // ends the chain. Which golden cookies start one cannot be told apart in
         // every language, so every click gets the same short pause.
         const chainPossible = () => Date.now() - window.Alakazam.shimmers.lastGoldenAt() < CHAIN_GRACE_MS
-        if (chainPossible()) return
+        const { claiming } = window.Alakazam.goldenSwitch
+        if (chainPossible() || claiming()) return
         const lease = window.Alakazam.transactions.acquire('purchase')
         if (!lease) return
-        // the click may also land while a purchase is waiting for the store to redraw,
-        // so whatever is checked before spending checks this as well
+        // either may also come up while a purchase is waiting for the store to redraw,
+        // so whatever is checked before spending checks them as well
         const held = lease.valid
-        lease.valid = () => held() && !chainPossible()
+        lease.valid = () => held() && !chainPossible() && !claiming()
         try {
             await act.store.withBulk('buy', 1, () => drain(ctx, lease), lease)
         } finally {

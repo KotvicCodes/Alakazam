@@ -88,3 +88,31 @@ test('one left on by a page that closed mid-combo is turned off', async ({
     await game.evaluate(() => Alakazam.store.set('goldenSwitchOn', true))
     expect(await play(game, 3)).toMatchObject({ on: false, shown: false })
 })
+
+test('gets the bank and the store while everything else is spending', async ({
+    game
+}: Record<string, any>) => {
+    test.slow()
+    await combo(game, { buff: false })
+    // worth it by a margin, so that the wait for the bank does not decide the test
+    await game.evaluate(() => {
+        for (const name of ['Residual luck', 'Lucky day', 'Serendipity']) Game.Upgrades[name].bought = 1
+    })
+    await publish(game)
+    await game.evaluate(async () => {
+        const busy = ['autoclick', 'purchase', 'goldenSwitch', 'enabled']
+        for (const key of Object.keys(Alakazam.store.DEFAULTS))
+            Alakazam.store.setSetting(key, busy.includes(key))
+        // more to buy than there will ever be cookies for
+        Game.Objects.Grandma.amount = Game.Objects.Farm.amount = 50
+        Alakazam.scheduler.start()
+        await new Promise(resolve => setTimeout(resolve, 12000))
+        // half of what the switch costs
+        Game.cookies = Game.cookiesPs * 1800
+        Game.gainBuff('click frenzy', 26, 777)
+    })
+    await game.waitForFunction(() => Alakazam.goldenSwitch.isOn(), null, { timeout: 15000 })
+    // and once it is paid for, buying goes on
+    const bought = await game.evaluate(() => Alakazam.purchase.totalBought())
+    await game.waitForFunction(n => Alakazam.purchase.totalBought() > n, bought, { timeout: 15000 })
+})
