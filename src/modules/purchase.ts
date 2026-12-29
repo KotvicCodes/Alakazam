@@ -156,7 +156,7 @@ export const api = (function () {
         // the smoothed unbuffed rate, but only while something is distorting the
         // live one: it trails a run that is still growing
         const distorted = live.readBuffs().length > 0 && measured.baseCps > 0
-        const baseCps = distorted ? measured.baseCps : cps
+        const baseCps = income.grossCps(distorted ? measured.baseCps : cps)
         return window.Alakazam.strategy.reserve.model({
             upgrades: s.upgrades,
             elderWrath: s.scalars.elderWrath,
@@ -299,9 +299,14 @@ export const api = (function () {
         // appears three seconds after the last one was clicked. Spending in between
         // ends the chain. Which golden cookies start one cannot be told apart in
         // every language, so every click gets the same short pause.
-        if (Date.now() - window.Alakazam.shimmers.lastGoldenAt() < CHAIN_GRACE_MS) return
+        const chainPossible = () => Date.now() - window.Alakazam.shimmers.lastGoldenAt() < CHAIN_GRACE_MS
+        if (chainPossible()) return
         const lease = window.Alakazam.transactions.acquire('purchase')
         if (!lease) return
+        // the click may also land while a purchase is waiting for the store to redraw,
+        // so whatever is checked before spending checks this as well
+        const held = lease.valid
+        lease.valid = () => held() && !chainPossible()
         try {
             await act.store.withBulk('buy', 1, () => drain(ctx, lease), lease)
         } finally {
