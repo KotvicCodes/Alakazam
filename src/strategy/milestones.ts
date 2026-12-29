@@ -16,7 +16,13 @@ export const api = (function () {
 
     const {
         TIERS,
+        TIER_UPGRADES,
+        BASE_PRICES,
+        UNSHACKLED_BUILDINGS,
+        UNSHACKLED_TIERS,
         CURSOR_TIERS,
+        THOUSAND_FINGERS,
+        FINGER,
         CURSOR_COUNTS,
         ACHIEVEMENT_COUNTS,
         ACHIEVEMENTS,
@@ -24,6 +30,7 @@ export const api = (function () {
         BISCUIT_GAIN,
         BUILDING_COUNT,
         KITTENS,
+        SANTAS_MILK,
         MILK_PER_ACHIEVEMENT,
         SHADOW
     } = window.Alakazam.data.milestones
@@ -31,16 +38,40 @@ export const api = (function () {
 
     const shadow = new Set(SHADOW)
 
+    // the aura that makes milk stronger, the one that lifts every spirit a tier, and the
+    // spirit that makes milk stronger
+    const BREATH_OF_MILK = 1
+    const SUPREME_INTELLECT = 20
+    const MOTHER_SPIRIT = 8
+
+    const BORN_AGAIN = 1
+
+    //* milkStrength
+    // what the milk is multiplied by before the kittens see it
+    function milkStrength({ upgrades, auras = [], slots = [] }: Record<string, any>) {
+        const { gods, dragon } = window.Alakazam.data
+        const tiers = auras.includes(SUPREME_INTELLECT) ? gods.TIERS.promoted : gods.TIERS.plain
+        const spirit = gods.effectsOf(MOTHER_SPIRIT).find(e => e.kind === 'milk')
+        const slot = slots.indexOf(MOTHER_SPIRIT)
+        const aura = dragon.AURAS.find(a => a.id === BREATH_OF_MILK)
+        return (
+            (upgrades?.[SANTAS_MILK.id]?.bought ? 1 + SANTAS_MILK.gain : 1) *
+            (auras.includes(BREATH_OF_MILK) ? 1 + aura.amount : 1) *
+            (slot === -1 ? 1 : 1 + spirit.values[tiers[slot]])
+        )
+    }
+
     //* milkGain
     // the share of production one more achievement adds, through the kittens owned
-    function milkGain(upgrades, achievements) {
+    function milkGain(upgrades, achievements, strength = 1) {
         if (!Array.isArray(upgrades) || !Array.isArray(achievements)) return 0
         const won = achievements.reduce((n, has, id) => n + (has && !shadow.has(id) ? 1 : 0), 0)
-        const milk = won * MILK_PER_ACHIEVEMENT
+        const glass = MILK_PER_ACHIEVEMENT * strength
+        const milk = won * glass
         let mult = 1
         for (const [id, rate] of Object.entries(KITTENS)) {
             if (!upgrades[Number(id)]?.bought) continue
-            mult *= (1 + (milk + MILK_PER_ACHIEVEMENT) * rate) / (1 + milk * rate)
+            mult *= (1 + (milk + glass) * rate) / (1 + milk * rate)
         }
         return mult - 1
     }
@@ -57,26 +88,79 @@ export const api = (function () {
         return { name, needs, cost, gain, payback: cost / gain + cost / rate }
     }
 
+    //* fingers
+    // What one cursor makes before the multipliers it shares with everything, and a click
+    // with a `base` of one: that base, doubled a few times, plus the fingers.
+    function fingers(base, has, others) {
+        let doubled = base
+        let add = has(THOUSAND_FINGERS) ? FINGER * others : 0
+        for (const t of CURSOR_TIERS) {
+            if (!has(t.id)) continue
+            if (t.doubles) doubled *= 2
+            else add *= t.factor
+        }
+        // the unshackled cursors multiply the fingers and not the tiers
+        if (has(UNSHACKLED_BUILDINGS[0])) add *= 25
+        return doubled + add
+    }
+
+    //* nextTier
+    // The next upgrade a building count unlocks that is not owned already: buildings can
+    // be sacrificed or sold after it was bought. `gain` is what it adds to every one of
+    // them, as a share of what they make now, and `click` what it adds to a click.
+    function nextTier(b, others, upgrades, ascensionMode) {
+        const has = id => !!upgrades?.[id]?.bought
+        if (b.index === 0) {
+            const tier = CURSOR_TIERS.find(t => t.at > b.owned && !has(t.id))
+            if (!tier) return null
+            const then = id => id === tier.id || has(id)
+            return {
+                at: tier.at,
+                price: tier.price,
+                gain: fingers(0.1, then, others) / fingers(0.1, has, others) - 1,
+                click: fingers(1, then, others) - fingers(1, has, others)
+            }
+        }
+        const at = TIERS.findIndex((t, i) => t.at > b.owned && !has(TIER_UPGRADES[b.index]?.[i]))
+        if (at === -1) return null
+        const unshackled =
+            ascensionMode !== BORN_AGAIN &&
+            has(UNSHACKLED_BUILDINGS[b.index]) &&
+            has(UNSHACKLED_TIERS[at])
+        const extra = b.index === 1 ? 0.5 : (BUILDING_COUNT - b.index) * 0.1
+        return {
+            at: TIERS[at].at,
+            price: TIERS[at].price * BASE_PRICES[b.index],
+            gain: unshackled ? 1 + extra : 1,
+            click: 0
+        }
+    }
+
     //* goals
     // everything within reach worth more than the buildings alone
-    function goals({ buildings, cps, effectiveCps, upgrades, achievements }: Record<string, any>) {
+    function goals({
+        buildings,
+        cps,
+        effectiveCps,
+        clicksPerSecond = 0,
+        upgrades,
+        achievements,
+        ascensionMode = 0,
+        auras,
+        slots
+    }: Record<string, any>) {
         const rate = Math.max(cps || 0, effectiveCps || 0)
         if (!(cps > 0) || !Array.isArray(achievements)) return []
-        const perAchievement = cps * milkGain(upgrades, achievements)
+        const perAchievement =
+            cps * milkGain(upgrades, achievements, milkStrength({ upgrades, auras, slots }))
         const missing = id => achievements.length > id && !achievements[id]
         const unit = b => (b.perUnitCps > 0 ? b.perUnitCps : b.baseCps)
+        const others = buildings.reduce((n, b) => n + (b.index !== 0 && b.owned > 0 ? b.owned : 0), 0)
         const out = []
 
         for (const b of buildings) {
             if (!Number.isInteger(b.owned) || !(b.price > 0) || !(unit(b) > 0)) continue
-            // the upgrade is priced off what the first one of these cost
-            const base = b.price / PRICE_GROWTH ** b.owned
-            const tier =
-                b.index === 0
-                    ? CURSOR_TIERS.find(t => t.at > b.owned)
-                    : TIERS.map(t => ({ ...t, price: t.price * base, factor: 2 })).find(
-                          t => t.at > b.owned
-                      )
+            const tier = nextTier(b, others, upgrades, ascensionMode)
             const counts = b.index === 0 ? CURSOR_COUNTS : ACHIEVEMENT_COUNTS
             const next = counts.findIndex(at => at > b.owned)
             const achievement = ACHIEVEMENTS[b.index]?.[next]
@@ -92,7 +176,8 @@ export const api = (function () {
                 add(
                     tier.at,
                     tier.price,
-                    tier.at * unit(b) * (tier.factor - 1) +
+                    tier.at * unit(b) * tier.gain +
+                        tier.click * clicksPerSecond +
                         (wins && missing(achievement) ? perAchievement : 0)
                 )
             }
@@ -132,6 +217,6 @@ export const api = (function () {
         return best
     }
 
-    return { milkGain, goals, goalFor }
+    return { milkStrength, milkGain, goals, goalFor }
 })()
 window.Alakazam.strategy.milestones = api
