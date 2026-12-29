@@ -42,6 +42,7 @@ export const api = (function () {
     let estimatedAt = 0
     let fruitlessRevision = null
     let playerInStoreAt = 0
+    let trading = false
 
     function nothing() {
         return PER_SALE.map(() => ({ gross: 0, net: 0 }))
@@ -56,6 +57,10 @@ export const api = (function () {
             },
             true
         )
+    }
+
+    function playerInStore() {
+        return Date.now() - playerInStoreAt <= HANDS_OFF_MS
     }
 
     function active() {
@@ -83,7 +88,8 @@ export const api = (function () {
 
     //* view
     // the store as the planner wants it. Prices can only be read while the store is
-    // showing them one at a time, so in between the last reading stands.
+    // showing them one at a time, so in between the last reading stands. That is good
+    // enough for an estimate, but not for a sale.
     function view(perSale, clickCps) {
         const products = act.store.unitProducts()
         if (products.length > 0) {
@@ -156,7 +162,10 @@ export const api = (function () {
         }
     }
 
-    async function cast(chosen, each, lease) {
+    async function cast(lease) {
+        // by now the prices may be from before the player bought a hundred more
+        const chosen = await act.store.withBulk('buy', 1, choose, lease)
+        if (!chosen || !lease.valid()) return
         const before = new Map<number, number>(chosen.sell.map(b => [b.index, countOf(b.index)]))
         for (const [index, count] of before) owed.set(index, count)
         owedUntil = Date.now() + OWED_MS
@@ -168,7 +177,7 @@ export const api = (function () {
         for (const [index, count] of before) sold += Math.max(0, count - countOf(index)) || 0
         if (sold === 0) return
         casts++
-        bonus += sold * each
+        bonus += sold * chosen.each
         await repay(lease)
         // the save can be a minute behind the temple, and without the spirit this is
         // nothing but a bad trade
@@ -178,44 +187,61 @@ export const api = (function () {
         }
     }
 
-    function publish(each) {
-        window.__alakazam.ruin = { slotted: each > 0, bonus, sold, casts }
+    //* observe
+    // what clicks are multiplied by, for the click measurement and the HUD. A bonus
+    // outlives the setting that made it, so this goes on while selling is turned off.
+    function observe() {
+        // a sale knows its own bonus before the page shows it
+        if (trading) return
+        if (!active()) bonus = 0
+        clicks.setMultiplier((1 + bonus) * clickBuff())
+        window.__alakazam.ruin = { slotted: tier() !== -1, bonus, sold, casts }
+    }
+
+    //* choose
+    // what to sell right now, or null
+    function choose() {
+        const each = PER_SALE[tier()] || 0
+        const buff = clickBuff()
+        const seconds = secondsFor(active(), buff)
+        if (
+            !(each > 0) ||
+            !(seconds > 0) ||
+            playerInStore() ||
+            !store.moduleEnabled('autoclick') ||
+            save.stats().revision === fruitlessRevision
+        )
+            return null
+        const chosen = plan({ ...view(each, clicks.plainClickCps() * buff), seconds })
+        return chosen.sell.length > 0 ? { ...chosen, each } : null
     }
 
     async function tick() {
         const now = Date.now()
-        const on = active()
-        if (!on) bonus = 0
-        const buff = clickBuff()
-        const seconds = secondsFor(on, buff)
-        clicks.setMultiplier((1 + bonus) * buff)
+        observe()
         refreshEstimate(now)
-        const each = PER_SALE[tier()] || 0
-        publish(each)
 
         const phase = window.__alakazam.ascend?.phase
         if (document.hidden || (phase && phase !== 'watching')) return
-        const chosen =
-            each > 0 &&
-            seconds > 0 &&
-            now - playerInStoreAt > HANDS_OFF_MS &&
-            store.moduleEnabled('autoclick') &&
-            save.stats().revision !== fruitlessRevision
-                ? plan({ ...view(each, clicks.plainClickCps() * buff), seconds })
-                : null
-        if (owed.size === 0 && !chosen?.sell.length) return
+        if (playerInStore()) {
+            // a debt waits for them to be done, and is as good as new after that
+            owedUntil = now + OWED_MS
+            return
+        }
+        if (owed.size === 0 && !choose()) return
 
         const lease = transactions.acquire('ruin')
         if (!lease) return
+        trading = true
         try {
             if (!(await act.store.ready(lease))) return
             if (owed.size > 0) await repay(lease)
-            else await cast(chosen, each, lease)
+            else await cast(lease)
         } finally {
+            trading = false
             lease.release()
         }
-        clicks.setMultiplier((1 + bonus) * buff)
-        publish(each)
+        observe()
     }
 
     function reset() {
@@ -229,6 +255,7 @@ export const api = (function () {
     }
 
     registry.register({ name: 'ruin', interval: INTERVAL_MS, reset, tick })
+    registry.register({ name: 'clickBonus', interval: INTERVAL_MS, always: true, tick: observe })
 
     return { earningsByTier, earning }
 })()

@@ -61,6 +61,13 @@ test('sells the cheap buildings for the bonus and buys all of them back', async 
     // a hundred mines and eighty factories, at one percent each. The You are not cheap
     expect(after.mult).toBeCloseTo(1 + after.bonus, 6)
     expect(after.bonus).toBeCloseTo(1.8, 6)
+    // clicks are measured before the sales are paid for, so that is what they brought in
+    const { earning, tier } = await game.evaluate(() => ({
+        earning: Alakazam.ruin.earning(),
+        tier: Alakazam.ruin.earningsByTier()[0]
+    }))
+    expect(earning).toBe(tier.gross)
+    expect(tier.gross).toBeGreaterThan(tier.net)
     // the bonus is running, so there is nothing to do
     await tick(game)
     expect((await state(game)).mult).toBeCloseTo(after.mult, 6)
@@ -85,6 +92,93 @@ test('comes back for buildings a click by the player left unbought', async ({
     expect((await state(game)).mines).toBe(37)
     await tick(game)
     expect(await state(game)).toMatchObject({ mines: 137, factories: 85, mode: 1, bulk: 1 })
+})
+
+test('a debt waits until the player is done with the store', async ({ game }: Record<string, any>) => {
+    await late(game)
+    await game.evaluate(() => {
+        const mine = Game.Objects.Mine
+        const sell = mine.sell
+        mine.sell = function (...args) {
+            sell.apply(this, args)
+            mine.sell = sell
+            Alakazam.transactions.cancel()
+        }
+    })
+    await tick(game)
+    expect((await state(game)).mines).toBe(37)
+    await game.hover('#product3')
+    await tick(game)
+    expect((await state(game)).mines).toBe(37)
+    // well past the minute a debt is kept for otherwise
+    const later = ms =>
+        game.evaluate(ms => {
+            const now = Date.now
+            Date.now = () => now() + ms
+        }, ms)
+    await later(55000)
+    await game.hover('#product4')
+    await tick(game)
+    await later(10000)
+    await tick(game)
+    expect((await state(game)).mines).toBe(137)
+})
+
+test('a sale is decided on the prices of the moment', async ({ game }: Record<string, any>) => {
+    await late(game)
+    const sold = await game.evaluate(async () => {
+        const ruin = Alakazam.registry.get('ruin')
+        // prices are read while there is nothing to sell for
+        Alakazam.store.setSetting('autoclick', false)
+        await ruin.tick()
+        // then the player buys a lot more, and leaves the store on a hundred at a time
+        for (const name of ['Mine', 'Factory']) Game.Objects[name].amount = 900
+        Game.storeBulkButton(4)
+        Game.storeToRefresh = 1
+        Alakazam.store.setSetting('autoclick', true)
+        await new Promise(resolve => setTimeout(resolve, 500))
+        let sold = 0
+        for (const name of ['Mine', 'Factory']) {
+            const building = Game.Objects[name]
+            const sell = building.sell
+            building.sell = function (...args) {
+                sold++
+                return sell.apply(this, args)
+            }
+        }
+        await ruin.tick()
+        return { sold, bulk: Game.buyBulk, mode: Game.buyMode }
+    })
+    expect(sold).toEqual({ sold: 0, bulk: 100, mode: 1 })
+})
+
+test('a bonus that is running is still measured after selling is turned off', async ({
+    game
+}: Record<string, any>) => {
+    await late(game)
+    await tick(game)
+    const bonus = await game.evaluate(async () => {
+        const seen = []
+        const { clicks, registry, store } = Alakazam
+        const set = clicks.setMultiplier
+        clicks.setMultiplier = value => {
+            seen.push(value)
+            set(value)
+        }
+        store.setSetting('ruin', false)
+        const watch = registry.get('clickBonus')
+        await watch.tick()
+        const during = window.__alakazam.ruin.bonus
+        Game.buffs.Devastation.time = 0
+        await new Promise(resolve => setTimeout(resolve, 500))
+        await watch.tick()
+        return { always: watch.always, seen, during, after: window.__alakazam.ruin.bonus }
+    })
+    expect(bonus.always).toBe(true)
+    expect(bonus.during).toBeCloseTo(1.8, 6)
+    expect(bonus.seen[0]).toBeCloseTo(2.8, 6)
+    expect(bonus.seen[1]).toBe(1)
+    expect(bonus.after).toBe(0)
 })
 
 test('stops selling when the spirit turns out to be gone', async ({ game }: Record<string, any>) => {
