@@ -66,8 +66,9 @@ export const api = (function () {
         const ctx = safety.scope('seasons')
         let gained = 0
         try {
-            if (!(await act.santa.open(ctx, wait))) return 0
             try {
+                // the visit can be called off while the panel is still opening
+                if (!(await act.santa.open(ctx, wait))) return 0
                 let at = act.santa.level()
                 while (at < SANTA_MAX && strategy.santaAffordable(at, live.readGlobals().cookies)) {
                     if (!(await act.santa.evolve(ctx, wait))) break
