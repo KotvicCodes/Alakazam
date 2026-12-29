@@ -32,7 +32,7 @@ export const api = (function () {
     const CRATES_PER_TICK = 2
     const UPGRADE_TTL_MS = 5 * 60 * 1000
 
-    const buildingCache = new Map() // product index -> { cps, at }
+    const buildingCache = new Map() // product index -> { cps, total, at }
     const upgradeCache = new Map() // crate key   -> { name, price, description, kind, at }
 
     let lastUserMoveAt = 0
@@ -117,7 +117,7 @@ export const api = (function () {
         // before you own one, the tooltip is flavour text with no production line.
         // keep whatever we had rather than overwriting it with NaN.
         if (Number.isFinite(cps) && cps > 0) {
-            buildingCache.set(product.index, { cps, at: Date.now() })
+            buildingCache.set(product.index, { cps, total: live.readGlobals().cps, at: Date.now() })
         }
     }
 
@@ -129,10 +129,28 @@ export const api = (function () {
         return hit ? hit.cps : NaN
     }
 
+    //* buildingShare
+    // the same figure as a share of the total production showing when it was read.
+    // The tooltip includes every running buff, so the raw number read during a
+    // Frenzy is seven times what the building is worth once it ends.
+    function buildingShare(index) {
+        const hit = buildingCache.get(index)
+        return hit && hit.total > 0 ? hit.cps / hit.total : NaN
+    }
+
     //! Upgrades
 
     // stable ids from Cookie Clicker 2.058, independent of tooltip language.
-    const NEVER_BUY_IDS = new Set([69, 71, 73, 74, 84, 85, 452])
+    const RESEARCH_IDS = [69, 71, 73] // One mind, Communal brainsweep, Elder Pact
+    // Every upgrade in the game's toggle pool: pledge and covenant, season biscuits,
+    // Golden Switch, selectors, Sugar frenzy, Shimmering Veil and the jukebox. They
+    // normally sit in a section that is never read; this is what keeps them unbought
+    // if one ever turns up in another.
+    const TOGGLE_IDS = [74, 84, 85, 182, 183, 184, 185, 209, 331, 332, 333, 361, 414, 452, 563, 564, 806]
+    const NEVER_BUY_IDS = new Set([...RESEARCH_IDS, ...TOGGLE_IDS])
+    // pays five percent of the bank once, on purchase, and does nothing after. The
+    // ascension planner buys it when there is no better use left for the bank.
+    const CHOCOLATE_EGG = 227
 
     function upgradeId(el) {
         const raw = el && el.getAttribute('data-id')
@@ -143,6 +161,7 @@ export const api = (function () {
         if (!Number.isSafeInteger(id) || id < 0) {
             return 'Upgrade purchasing suspended: canonical upgrade id is unavailable.'
         }
+        if (id === CHOCOLATE_EGG) return 'Held until the run ends (upgrade ' + id + ').'
         return NEVER_BUY_IDS.has(id) ? 'Held by research/toggle policy (upgrade ' + id + ').' : ''
     }
 
@@ -239,6 +258,8 @@ export const api = (function () {
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     return {
         buildingCps,
+        buildingShare,
+        CHOCOLATE_EGG,
         names,
         upgradeFor,
         classifyUpgrade,
