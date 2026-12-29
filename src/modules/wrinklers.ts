@@ -48,13 +48,15 @@ export const api = (function () {
     // of health in 0.63s, so one poke per tick never gets ahead of them.
     const POKES = 50
     const POKER_ATTEMPTS = 2
+    // how long to leave it when the wrinkler could not be reached at all
+    const POKER_RETRY_MS = 30000
 
     let wanted = false
     let passAt = 0
     let collectedAt = 0
     let popped = 0
     let advised = false
-    let poker = { target: null, pokes: 0, attempts: 0, at: 0 }
+    let poker = { target: null, pokes: 0, attempts: 0, at: 0, retryAt: 0 }
 
     function state() {
         const s = save.get()
@@ -121,8 +123,8 @@ export const api = (function () {
     }
 
     //* collect
-    // one pass over the set. Returns how many were popped and whether every slot got
-    // its turn, or null when the canvas could not be read or something shiny is out
+    // one pass over the set. Returns how many were popped and whether that was all of
+    // the ones it went for, or null when the canvas could not be read or something shiny is out
     // there and cannot be placed.
     async function collect({ shiny = false } = {}) {
         const seen = await act.wrinklers.survey(wait)
@@ -139,9 +141,10 @@ export const api = (function () {
             const result = await alone(ctx =>
                 act.wrinklers.press(slot, slot.look === 'shiny' ? SHINY_CLICKS : CLICKS, ctx, wait)
             )
-            // another module is in the middle of something only it may touch
-            if (!result) complete = false
-            else if (result.popped) count++
+            // no result means another module is in the middle of something only it may
+            // touch, and one that is still there may be behind something else
+            if (result?.popped) count++
+            else complete = false
             // golden cookies do not wait, so give everything else a turn in between
             await wait(120)
         }
@@ -162,13 +165,16 @@ export const api = (function () {
     }
 
     async function poke() {
-        if (poker.attempts >= POKER_ATTEMPTS || !pokerMissing()) return
+        if (poker.attempts >= POKER_ATTEMPTS || Date.now() < poker.retryAt || !pokerMissing()) return
         if (poker.pokes >= POKES) {
             // the save will say whether that did it
             if ((save.stats().savedAt || 0) <= poker.at) return
-            poker = { target: null, pokes: 0, attempts: poker.attempts + 1, at: 0 }
+            poker = { ...poker, target: null, pokes: 0, attempts: poker.attempts + 1, at: 0 }
             return
         }
+        // another slot moves all of them around the cookie
+        if (poker.target && poker.target.max !== act.wrinklers.slots())
+            poker = { ...poker, target: null, pokes: 0 }
         if (!poker.target) {
             const seen = await act.wrinklers.survey(wait)
             poker.target = seen?.find(slot => act.wrinklers.safeToPress(seen, slot)) || null
@@ -176,9 +182,15 @@ export const api = (function () {
         }
         const result = await alone(ctx => act.wrinklers.press(poker.target, 1, ctx, wait))
         if (!result) return
-        if (result.popped || !result.clicked) {
-            // gone, by whoever's hand. The count was that wrinkler's, so start over.
-            poker = { target: null, pokes: 0, attempts: poker.attempts + 1, at: 0 }
+        if (!result.clicked) {
+            // gone by another hand, or behind something. Nothing was tried, so this is
+            // not one of the attempts.
+            poker = { ...poker, target: null, pokes: 0, at: 0, retryAt: Date.now() + POKER_RETRY_MS }
+            return
+        }
+        if (result.popped) {
+            // the count was that wrinkler's, so start over
+            poker = { ...poker, target: null, pokes: 0, attempts: poker.attempts + 1, at: 0 }
             return
         }
         poker.pokes++
@@ -189,21 +201,20 @@ export const api = (function () {
 
     function advise(w) {
         // say it once per full set rather than on every tick
-        if (!w.worthPopping) advised = false
-        else if (!advised) {
-            advised = true
-            store.set('wrinklerAdviceAt', Date.now())
-            console.log(
-                `Alakazam: ${w.active} wrinklers are holding a hoard worth popping, but they could ` +
-                    'not be read off the canvas, so this one is yours: click each one three times ' +
-                    'and leave any shiny ones alone.'
-            )
-        }
+        if (advised) return
+        advised = true
+        store.set('wrinklerAdviceAt', Date.now())
+        console.log(
+            `Alakazam: ${w.active} wrinklers are holding a hoard worth popping, but they could ` +
+                'not be read off the canvas, so this one is yours: click each one three times ' +
+                'and leave any shiny ones alone.'
+        )
     }
 
     async function tick() {
         const w = state()
         if (!w) return
+        if (!w.worthPopping) advised = false
         window.__alakazam.wrinklers = {
             ...w,
             poppedHere: popped,
@@ -211,16 +222,19 @@ export const api = (function () {
             unreadable: advised
         }
         // the game stops drawing and hit-testing in a tab nobody is looking at
-        if (document.hidden || w.active <= 0) {
+        if (document.hidden) {
             wanted = false
             return
         }
 
+        // whoever asks has read a fresh export, so this does not wait for the save to
+        // have heard of them
         if (wanted) {
             wanted = false
             if ((await collect({ shiny: true }))?.complete) collectedAt = Date.now()
             return
         }
+        if (w.active <= 0) return
 
         const phase = window.__alakazam.ascend?.phase
         if (phase && phase !== 'watching') return
@@ -233,7 +247,8 @@ export const api = (function () {
             const pass = await collect()
             passAt = Date.now()
             if (!pass) advise(w)
-            else if (pass.count > 0) console.log(`Alakazam: popped ${pass.count} wrinkler(s)`)
+            else advised = false
+            if (pass?.count > 0) console.log(`Alakazam: popped ${pass.count} wrinkler(s)`)
             poker = { ...poker, target: null, pokes: 0 }
             return
         }
@@ -255,7 +270,7 @@ export const api = (function () {
         passAt = 0
         collectedAt = 0
         advised = false
-        poker = { target: null, pokes: 0, attempts: 0, at: 0 }
+        poker = { target: null, pokes: 0, attempts: 0, at: 0, retryAt: 0 }
     }
 
     registry.register({ name: 'wrinklers', interval: INTERVAL_MS, reset, tick })
