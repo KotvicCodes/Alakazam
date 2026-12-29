@@ -218,3 +218,47 @@ test('what goes past the milestone is not paid for by it', () => {
     assert.ok(Math.abs(gains.get(Math.round(S.sumPrice(1000, 100))) - (towards + 90)) < 1e-6)
     assert.ok(Math.abs(gains.get(Math.round(S.sumPrice(1000, 10))) - towards) < 1e-6)
 })
+
+test('the first cursor is a goal while clicks are all there is', () => {
+    const first = extra =>
+        M.goals({
+            buildings: [{ index: 0, owned: 0, price: 15, perUnitCps: NaN, baseCps: 0.1 }],
+            cps: 0,
+            clicksPerSecond: 5,
+            upgrades: upgrades(),
+            achievements: none().map(() => true),
+            ...extra
+        })
+    const [goal] = first({ effectiveCps: 5 })
+    assert.deepEqual({ ...goal.needs }, { 0: 1 })
+    assert.equal(goal.cost, 15 + 100 + 500)
+    // two doublings, on the cursor and on every click
+    assert.ok(Math.abs(goal.gain - (0.1 + 0.3 + 5 * 3)) < 1e-9)
+    assert.equal(first({ effectiveCps: 0 }).length, 0)
+})
+
+test('Five-finger discount counts the cursors there will be', () => {
+    const cost = (index, owned, bought) =>
+        M.goals({
+            buildings: [
+                { index, owned, price: 1e-9, perUnitCps: 1, baseCps: 1 },
+                // something for the fingers to count, and not on sale itself
+                { index: 5, owned: 50, price: 0 }
+            ],
+            cps: 1e6,
+            upgrades: upgrades(...bought),
+            achievements: none().map(() => true)
+        })[0].cost
+    const near = (a, b) => assert.ok(Math.abs(a / b - 1) < 1e-6, `${a} is not ${b}`)
+    near(cost(0, 199, [0, 1, 2, 3, 4, 5, 6, 368]), 1e10 * 0.99 ** 2)
+    near(cost(2, 24, [368]), 500 * 1100)
+    // a whole store of a hundred each has a hundred cursors in it
+    const biscuit = bought =>
+        M.goals({
+            buildings: store(99).map(b => ({ ...b, price: 1e-9 })),
+            cps: 1e6,
+            upgrades: upgrades(...bought),
+            achievements: none()
+        }).find(g => g.name === 'Centennial').cost
+    near(biscuit([368]), 1e29 * 0.99)
+})
