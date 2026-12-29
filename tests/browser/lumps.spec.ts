@@ -26,6 +26,11 @@ async function sweet(game, { minutes = 60, lumps = 5, ask = 1, craving = 1 } = {
         { minutes, lumps, ask, craving }
     )
     await publish(game)
+    // the balance is read off the page, which the game has yet to redraw
+    await game.waitForFunction(
+        lumps => document.getElementById('lumpsAmount').innerText.trim() === String(lumps),
+        lumps
+    )
     if (craving)
         await game.waitForFunction(() =>
             document.querySelector('#toggleUpgrades .crate.upgrade.enabled[data-id="452"]')
