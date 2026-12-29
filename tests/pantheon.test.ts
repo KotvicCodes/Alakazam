@@ -211,9 +211,34 @@ test('explain prints the ranking and hands back the state', async () => {
     assert.equal(out.current[0], MURIDAL)
 })
 
-test('failed slot when temple DOM is missing does not start the settle cooldown', async () => {
+test('an empty temple keeps its swaps until there is something to go by', async () => {
     const { El } = require('./dom')
     const h = await ready(pantheonBoot({ slots: [-1, -1, -1], swaps: 3 }))
+    for (let id = 0; id < 11; id++) h.game.doc.body.append(new El('div', { id: 'templeGodDrag' + id }))
+    const sockets = [0, 1, 2].map(i => new El('div', { id: 'templeSlot' + i }))
+    h.game.doc.body.append(...sockets)
+    const filled = () => sockets.filter(socket => socket.events.includes('mouseup')).length
+    let now = Date.now()
+    h.ctx.Date = class extends Date {
+        static now() {
+            return now
+        }
+    }
+    const mod = h.A.registry.get('pantheon')
+    await mod.tick()
+    now += 4 * 60 * 1000
+    await mod.tick()
+    assert.equal(filled(), 0)
+    // the measurements are not coming, so the preset has to do
+    now += 2 * 60 * 1000
+    await mod.tick()
+    assert.equal(filled(), 3)
+})
+
+test('failed slot when temple DOM is missing does not start the settle cooldown', async () => {
+    const { El } = require('./dom')
+    const h = await settle(await ready(pantheonBoot({ slots: [-1, -1, -1], swaps: 3 })))
+    h.A.clicks.measured = () => true
     const mod = h.A.registry.get('pantheon')
 
     // first tick has no temple DOM elements, so slot() fails and must not lock out retries

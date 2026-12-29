@@ -51,7 +51,11 @@ test('sets up an empty temple by itself', async ({ game }: Record<string, any>) 
         Alakazam.store.setSetting('enabled', true)
     })
     await publish(game)
-    await game.evaluate(() => Alakazam.registry.get('pantheon').tick())
+    await game.evaluate(async () => {
+        for (let i = 0; i < 60; i++) await Alakazam.registry.get('income').tick()
+        Alakazam.clicks.measured = () => true
+        await Alakazam.registry.get('pantheon').tick()
+    })
     const { slot, wanted } = await game.evaluate(() => ({
         slot: Game.Objects.Temple.minigame.slot.slice(),
         wanted: window.__alakazam.pantheon.desired

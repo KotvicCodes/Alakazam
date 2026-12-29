@@ -39,6 +39,10 @@ export const api = (function () {
     // the table, when the answer changes and on a timer otherwise
     const LOG_MS = 10 * 60 * 1000
 
+    // clicks need two autosaves, which are a minute apart
+    const MEASURE_MS = 5 * 60 * 1000
+
+    let emptySince = 0
     let lastActionAt = 0
     let lastLogged = ''
     let lastLogAt = 0
@@ -146,7 +150,7 @@ export const api = (function () {
             release()
         }
         const spirit = document.getElementById('templeGod' + godId)
-        if (spirit && !target.contains(spirit)) {
+        if (ok && spirit && !target.contains(spirit)) {
             console.warn(`Alakazam: ${nameOf(godId)} did not stay in the ${SLOTS[slotIndex]} slot`)
             return false
         }
@@ -208,8 +212,14 @@ export const api = (function () {
         // else is wrong
         if (Date.now() - lastActionAt < SETTLE_MS) return
 
-        // setting up an empty pantheon is what the three starting swaps are for
+        // Setting up an empty pantheon is what the three starting swaps are for. They take
+        // a day to come back, so the preset only gets them when the measurements that
+        // would pick something better are not coming.
         if (s.current.every(god => god === -1) && s.swaps >= 3) {
+            emptySince = emptySince || Date.now()
+            const measured = s.settled && window.Alakazam.clicks.measured()
+            if (!measured && Date.now() - emptySince < MEASURE_MS) return
+            emptySince = 0
             for (let i = 0; i < 3; i++) {
                 if (!(await slot(s.desired[i], i))) break
                 lastActionAt = Date.now()
