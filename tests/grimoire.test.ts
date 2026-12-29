@@ -207,6 +207,9 @@ test('nothing is forecast while a cookie storm is dropping cookies', async () =>
     const { active } = g.h.A.buffs
     g.h.A.buffs.active = () => [{ effect: g.h.A.data.effects.identify('Cookie storm') }]
     same(g.forecast(), [])
+    // nobody has read what this one is called yet
+    g.h.A.buffs.active = () => [{ effect: null }]
+    same(g.forecast(), [])
     g.h.A.buffs.active = active
     same(g.forecast(), g.expected(7))
 })
@@ -229,4 +232,65 @@ test('a season changed from its biscuit counts before a save has it', async () =
     g.time.advance(60000)
     await g.rewrite()
     same(g.forecast(), g.expected(7))
+})
+
+// a click as the document hears of it, on something that sits inside `selector`
+const press = (g, selector, attributes: Record<string, string> = {}) => {
+    const hit = { id: '', getAttribute: name => attributes[name] }
+    g.h.game.doc.fire('click', {
+        type: 'click',
+        target: { id: '', closest: wanted => (wanted === selector ? hit : null) }
+    })
+}
+
+test('a spell cast by hand is not forgotten when the panel closes on it', async () => {
+    const g = await oracle()
+    g.open()
+    g.info.innerText = 'Spells cast: 7 (total: 7)'
+    same(g.forecast(), g.expected(7))
+    press(g, '[id^="grimoireSpell"]')
+    same(g.forecast(), [], 'the panel still shows the count from before')
+    g.h.game.doc.getElementById('row7').classList.remove('onMinigame')
+    g.time.advance(5000)
+    same(g.forecast(), [], 'and never got to show the new one')
+    await g.rewrite({ minigames: { 7: fx.grimoire({ cast: 8 }) } })
+    same(g.forecast(), g.expected(8))
+    // an open panel settles it sooner
+    g.open()
+    g.info.innerText = 'Spells cast: 8 (total: 8)'
+    press(g, '[id^="grimoireSpell"]')
+    g.time.advance(2000)
+    g.info.innerText = 'Spells cast: 9 (total: 9)'
+    same(g.forecast(), g.expected(9))
+})
+
+test('nothing is forecast from the old save once another has been loaded', async () => {
+    for (const load of [
+        g => {
+            g.h.game.doc.body.append(new El('textarea', { id: 'textareaPrompt' }))
+            press(g, '#promptOption0')
+        },
+        g => g.h.game.doc.fire('change', { type: 'change', target: { id: 'FileLoadInput' } })
+    ]) {
+        const g = await oracle()
+        same(g.forecast(), g.expected(7))
+        g.time.advance(5000)
+        load(g)
+        same(g.forecast(), [])
+        g.time.advance(5000)
+        await g.rewrite({ minigames: { 7: fx.grimoire({ cast: 2 }) } })
+        same(g.forecast(), g.expected(2))
+    }
+})
+
+test('a season switched without a timer waits for the save', async () => {
+    const g = await oracle()
+    g.time.advance(5000)
+    press(g, '#toggleUpgrades .crate.upgrade', { 'data-id': '74' })
+    same(g.forecast(), g.expected(7), 'some other switch')
+    press(g, '#toggleUpgrades .crate.upgrade', { 'data-id': '184' })
+    same(g.forecast(), [])
+    g.time.advance(5000)
+    await g.rewrite({ season: 'valentines' })
+    same(g.forecast(), g.expected(7, 'valentines'))
 })
