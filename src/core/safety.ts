@@ -169,10 +169,9 @@ export const api = (function () {
 
     function input(owner) {
         return Object.fromEntries(
-            ['simulateClick', 'simulateClickAt', 'typeInto', 'hoverOn', 'hoverOff'].map(method => [
-                method,
-                (...args) => scope(owner).input(method, ...args)
-            ])
+            ['simulateClick', 'simulateClickAt', 'hoverAt', 'typeInto', 'hoverOn', 'hoverOff'].map(
+                method => [method, (...args) => scope(owner).input(method, ...args)]
+            )
         )
     }
 

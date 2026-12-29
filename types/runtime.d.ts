@@ -46,6 +46,7 @@ export interface AlakazamAPI {
         dragon: typeof import('../src/act/dragon').api
         drag: typeof import('../src/act/drag').api
         loans: typeof import('../src/act/loans').api
+        wrinklers: typeof import('../src/act/wrinklers').api
         store: typeof import('../src/act/store').api
         ascend: typeof import('../src/act/ascend').api
     }

@@ -202,8 +202,7 @@ export const api = (function () {
     // find or click, and the old selector this replaced always matched zero.
     //
     // Their count and hoard are in the save instead, which is what the wrinklers
-    // module reports from. Popping them would need hit-testing against the canvas;
-    // see docs/ROADMAP.md.
+    // module works from. Finding and clicking them on the canvas is act/wrinklers.js.
     function readWrinklers() {
         return { canvas: document.getElementById('backgroundLeftCanvas'), elements: [] }
     }

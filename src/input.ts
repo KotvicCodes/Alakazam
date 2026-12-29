@@ -100,6 +100,16 @@ export const api = (function () {
         return clickAt(el, rect.left + offsetX, rect.top + offsetY)
     }
 
+    //* hoverAt
+    // the same for the pointer alone: a canvas has no elements to hover, only places
+    function hoverAt(el: Element | null, offsetX: number, offsetY: number) {
+        if (!el) return false
+        const rect = el.getBoundingClientRect()
+        dispatchMouse(el, 'pointermove', rect.left + offsetX, rect.top + offsetY)
+        dispatchMouse(el, 'mousemove', rect.left + offsetX, rect.top + offsetY)
+        return true
+    }
+
     //* typeInto
     // fill one of the game's own text fields: set the value and fire the events the
     // game listens for.
@@ -146,6 +156,7 @@ export const api = (function () {
     return {
         simulateClick,
         simulateClickAt,
+        hoverAt,
         typeInto,
         hoverOn,
         hoverOff

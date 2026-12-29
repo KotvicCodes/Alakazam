@@ -161,6 +161,17 @@ export const api = (function () {
     const WRINKLER_BITE = 0.05
     const WRINKLER_RETURN = 1.1
 
+    //* wrinklerIncome
+    // What a set of them takes in per second. Every one swallows the whole withered
+    // amount rather than its own share of it, so this grows with the square of the
+    // count: ten turn half of production into five and a half times all of it.
+    // `cps` is the figure on screen, which is what they left over.
+    function wrinklerIncome(cps, count) {
+        if (!(count > 0) || !(cps > 0)) return 0
+        const withered = Math.min(0.95, count * WRINKLER_BITE)
+        return (cps / (1 - withered)) * withered * count * WRINKLER_RETURN
+    }
+
     const DRAGON_GUTS = 21
 
     // the counter follows a buff a frame or more behind
@@ -245,10 +256,9 @@ export const api = (function () {
         const prestigeMult = (scalars.prestige || 0) * 0.01
         const prestigeShare = prestigeMult / (1 + prestigeMult)
 
-        // wrinklers are never popped here, but an ascension harvests them, so what
-        // they are holding is income being stored rather than income being lost
-        const wrinklers = scalars.wrinklersNumber || 0
-        const wrinklerCps = wrinklers > 0 ? wrinklers * WRINKLER_BITE * WRINKLER_RETURN * cps : 0
+        // what they are holding is income being stored rather than income being lost:
+        // the wrinklers module pops them
+        const wrinklerCps = wrinklerIncome(cps, scalars.wrinklersNumber || 0)
 
         const otherBuildings = products.length
             ? products.reduce((sum, p) => sum + (p.index === 1 ? 0 : p.owned || 0), 0)
@@ -276,6 +286,6 @@ export const api = (function () {
     registry.register({ reset, name: 'income', interval: TICK_MS, setting: 'enabled', tick })
 
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
-    return { stats, shares, grossCps }
+    return { stats, shares, wrinklerIncome, grossCps }
 })()
 window.Alakazam.income = api

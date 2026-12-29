@@ -180,7 +180,8 @@ export const api = (function () {
             runId: who.runId,
             resets: s.resets,
             hoard: s.wrinklersAmount + s.wrinklersShinyAmount,
-            active: s.wrinklersNumber
+            active: s.wrinklersNumber,
+            earned: s.cookiesEarned
         }
     }
 
