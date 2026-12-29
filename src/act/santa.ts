@@ -9,6 +9,7 @@ export const api = (function () {
     // He is always the first tab. The tabs stand on the bottom edge, 48 apart, so
     // the first of `n` is at `height - 24 - 48n`.
 
+    const { safety } = window.Alakazam
     const { CRUMBLY_EGG } = window.Alakazam.data.seasons
 
     const TAB_X = 24
@@ -39,25 +40,49 @@ export const api = (function () {
         return !!popup && !popup.classList.contains('offScreen') && !!el('specialPic')
     }
 
+    //* owns
+    // Whether the panel on screen is the one open() asked for. It is the player's
+    // from the moment they touch it or its tab, even if they close it and open it
+    // again. The claim outlives a visit that was cut short, so the next one can pick
+    // up the panel it left behind.
+    let claim = null
+
+    function owns() {
+        if (!claim || level() === null) return false
+        const now = window.Alakazam.identity.current()
+        return (
+            claim.revision === safety.revision('dragonPanel') &&
+            claim.popup === el('specialPopup') &&
+            ['known', 'legacyId', 'runId', 'ascensions'].every(key => now[key] === claim.run[key])
+        )
+    }
+
     async function open(ctx, wait) {
+        if (owns()) return true
         const cv = el('backgroundLeftCanvas') as HTMLCanvasElement | null
         // whoever opened it is still using it
         if (!cv || !cv.height || anyOpen()) return false
         const tabs = window.Alakazam.save.get().upgrades?.[CRUMBLY_EGG]?.bought ? 2 : 1
         const rect = cv.getBoundingClientRect()
         const y = cv.height - TAB_MARGIN - TAB_SIZE * tabs
+        claim = {
+            revision: safety.revision('dragonPanel'),
+            popup: el('specialPopup'),
+            run: window.Alakazam.identity.current()
+        }
         ctx.input('simulateClickAt', cv, TAB_X * (rect.width / cv.width), y * (rect.height / cv.height))
         await wait(DRAW_MS)
-        return level() !== null
+        return owns()
     }
 
     //* evolve
     // One level. The price is greyed out when it cannot be paid, which is the
     // game's own answer to whether the button would do anything.
     async function evolve(ctx, wait) {
+        if (!owns()) return false
         const before = level()
         const button = document.querySelector<HTMLElement>('#specialPopup .optionBox a.option')
-        if (before === null || !button) return false
+        if (!button) return false
         const greyed = Array.from(button.querySelectorAll('div')).some(div =>
             (div.getAttribute('style') || '').includes('777')
         )
@@ -67,8 +92,10 @@ export const api = (function () {
         return level() === before + 1
     }
 
+    //* close
+    // only a panel that is still ours
     async function close(ctx, wait) {
-        if (level() === null) return true
+        if (!owns()) return false
         const button = el('specialPopup').querySelector<HTMLElement>('.close')
         if (!button) return false
         ctx.input('simulateClick', button)

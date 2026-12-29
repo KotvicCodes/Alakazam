@@ -143,3 +143,69 @@ test('a panel the player has open is left alone', async ({ game }: Record<string
     })
     expect(result).toEqual({ level: 0, open: 0 })
 })
+
+// starts a visit to Santa and stops it in the middle of a wait
+async function pauseVisit(game, level) {
+    await late(game, `Game.season = 'christmas'; Game.Upgrades['A festive hat'].earn()`)
+    await game.evaluate(level => {
+        const { safety, registry, act } = Alakazam
+        const wait = safety.wait
+        const paused = new Promise<void>(resolve => {
+            window.resumeVisit = () => {
+                safety.wait = wait
+                resolve()
+            }
+        })
+        safety.wait = async (owner, ms) => {
+            await wait(owner, ms)
+            if (act.santa.level() !== level) return
+            window.visitPaused = true
+            await paused
+            // a wait ends with this check
+            await wait(owner, 0)
+        }
+        const visit = registry.get('seasons').tick() as Promise<void>
+        window.visit = visit.catch(err => {
+            if (!safety.isCancellation(err)) throw err
+        })
+    }, level)
+    await game.waitForFunction(() => window.visitPaused)
+}
+
+const endVisit = game =>
+    game.evaluate(async () => {
+        window.resumeVisit()
+        await window.visit
+        return { level: Game.santaLevel, open: Alakazam.act.santa.level() }
+    })
+
+test('Santa is left to a player who takes over his panel', async ({ game }: Record<string, any>) => {
+    await pauseVisit(game, 3)
+    await game.locator('#specialPopup .close').click()
+    await game.evaluate(() => {
+        Game.specialTab = 'santa'
+        Game.ToggleSpecialMenu(1)
+    })
+    expect(await endVisit(game)).toEqual({ level: 3, open: 3 })
+})
+
+test('a visit called off while Santa opens closes him again', async ({ game }: Record<string, any>) => {
+    await pauseVisit(game, 0)
+    await game.evaluate(() => Alakazam.store.setSetting('seasons', false))
+    expect(await endVisit(game)).toEqual({ level: 0, open: null })
+    await game.evaluate(() => Alakazam.store.setSetting('seasons', true))
+    await tick(game)
+    expect(await game.evaluate(() => Game.santaLevel)).toBe(14)
+})
+
+test('a panel left behind under a prompt is picked up again', async ({ game }: Record<string, any>) => {
+    await pauseVisit(game, 3)
+    await game.evaluate(() => Game.Prompt('<h3>Yours</h3>', ['Yes']))
+    expect(await endVisit(game)).toEqual({ level: 3, open: 3 })
+    const after = await game.evaluate(async () => {
+        Game.ClosePrompt()
+        await Alakazam.registry.get('seasons').tick()
+        return { level: Game.santaLevel, open: Alakazam.act.santa.level() }
+    })
+    expect(after).toEqual({ level: 14, open: null })
+})
