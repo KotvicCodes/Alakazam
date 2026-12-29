@@ -19,6 +19,8 @@ async function late(game, setup = '') {
     await game.waitForFunction(() =>
         document.querySelector('#toggleUpgrades .crate.upgrade.enabled, #toggleUpgrades .pieTimer')
     )
+    // and the bank is only believed once the counter has climbed to it
+    await game.waitForFunction(() => Alakazam.live.readGlobals().cookies > Game.cookies * 0.99)
 }
 
 const tick = game => game.evaluate(() => Alakazam.registry.get('seasons').tick())
