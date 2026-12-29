@@ -82,7 +82,10 @@ export const api = (function () {
             const out = {
                 text: tip ? tip.innerText : '',
                 price: priceEl ? parseGameNumber(priceEl.innerText) : NaN,
-                name: nameEl ? nameEl.innerText.trim() : ''
+                name: nameEl ? nameEl.innerText.trim() : '',
+                // what a buff is called. Not the first line of the text: another module can
+                // have hidden the tooltip by now, and hidden text has no lines.
+                heading: tip?.querySelector('h3')?.textContent.trim() || ''
             }
             hovers++
             return out
@@ -206,7 +209,10 @@ export const api = (function () {
     //! The tick
 
     async function tick() {
-        if (userIsBusy() || hovering) return
+        // a buff lasts seconds, and the store is still there afterwards. Both modules tick
+        // together, so without this the store would win every time.
+        const { naming } = window.Alakazam.buffs
+        if (userIsBusy() || hovering || naming()) return
 
         const products = live.readProducts()
         if (products.length > 0) {
@@ -224,7 +230,7 @@ export const api = (function () {
         const queue = unseen.concat(stale).slice(0, CRATES_PER_TICK)
 
         for (const crate of queue) {
-            if (userIsBusy()) return
+            if (userIsBusy() || naming()) return
             await refreshCrate(crate)
         }
     }
