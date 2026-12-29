@@ -18,7 +18,7 @@ export default defineConfig({
         reuseExistingServer: false
     },
     projects: [
-        { name: 'game', testMatch: 'game.spec.ts' },
+        { name: 'game', testMatch: /(?<!extension)\.spec\.ts$/ },
         { name: 'extension', testMatch: 'extension.spec.ts' }
     ]
 })
