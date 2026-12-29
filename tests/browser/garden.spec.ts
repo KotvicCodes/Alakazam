@@ -3,13 +3,16 @@ const { test, expect, minigame, publish } = require('./fixtures.ts')
 const EDEN = 'In the garden of Eden (baby)'
 
 // a finished seed log on a full size plot
-async function finish(game, { eden = true, sacrificed = 0, soil = 4 }: Record<string, any> = {}) {
+async function finish(
+    game,
+    { eden = true, sacrificed = 0, soil = 4, level = 9 }: Record<string, any> = {}
+) {
     await minigame(game, 'Farm')
     await game.evaluate(
-        ({ eden, sacrificed, soil, name }) => {
+        ({ eden, sacrificed, soil, level, name }) => {
             const farm = Game.Objects.Farm
             farm.amount = 300
-            farm.level = 9
+            farm.level = level
             Game.lumps = 0
             Game.lumpsTotal = 1
             Game.cookies = 1e12
@@ -27,7 +30,7 @@ async function finish(game, { eden = true, sacrificed = 0, soil = 4 }: Record<st
             garden.buildPlot()
             Alakazam.store.setSetting('enabled', true)
         },
-        { eden, sacrificed, soil, name: EDEN }
+        { eden, sacrificed, soil, level, name: EDEN }
     )
     // a rebuilt panel shows every soil as locked until the game next draws it
     await game.waitForFunction(
@@ -101,4 +104,23 @@ test('a prompt of the player is never answered', async ({ game }: Record<string,
     })
     expect(open).toEqual({ on: 1, clicks: 0, owned: false })
     expect(await state(game)).toMatchObject({ seeds: 34, times: 0 })
+})
+
+test('a farm level the save has not caught up with still counts for the achievement', async ({
+    game
+}: Record<string, any>) => {
+    await finish(game, { eden: false, level: 8 })
+    await game.evaluate(() => {
+        Game.Objects.Farm.level = 9
+        Game.Objects.Farm.minigame.buildPlot()
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ times: 0, seeds: 34, planted: 30 })
+    await publish(game)
+    await game.evaluate(() => {
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 36, eden: 1, times: 0 })
 })

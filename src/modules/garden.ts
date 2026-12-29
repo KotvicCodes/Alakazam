@@ -379,12 +379,25 @@ export const api = (function () {
     // A log finished a second time is kept, and the plot grows wheat: a tile of it on
     // clay bakes about 1.75 minutes of production over its life and costs one.
 
+    //* openTiles
+    // The plot grows the moment the farm levels, and the save hears of it later. A
+    // garden given up in between would lose the full plot it was about to have.
+    function openTiles() {
+        let count = 0
+        for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+                if (tileEl(x, y)?.style.display === 'block') count++
+            }
+        }
+        return count
+    }
+
     //* edenLeft
-    function edenLeft(s) {
+    function edenLeft() {
         const { achievements } = save.get()
         return (
             save.trusted() &&
-            s.plotTiles === SIZE * SIZE &&
+            openTiles() === SIZE * SIZE &&
             Array.isArray(achievements) &&
             achievements.length > EDEN &&
             !achievements[EDEN]
@@ -424,12 +437,12 @@ export const api = (function () {
             if (tile.plant?.key === FARM_CROP && isDying(tile) && harvest(tile, 'is about to die'))
                 return true
         }
-        if (edenLeft(s)) return fillPlot(s)
+        if (edenLeft()) return fillPlot(s)
         return s.sacrificed ? fillPlot(s) : sacrifice()
     }
 
     function finishedGoal(s) {
-        if (edenLeft(s)) return 'filling the whole plot'
+        if (edenLeft()) return 'filling the whole plot'
         return s.sacrificed ? 'growing wheat' : 'sacrificing the garden'
     }
 
