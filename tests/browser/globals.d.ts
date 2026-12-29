@@ -8,6 +8,7 @@ declare global {
     interface Window {
         Game?: any
         runStartupSaveRetry?: any
+        settleBuffs?: any
         transactionProduct?: any
         refusedClicks?: any
         restoreLumpWait?: any

@@ -274,7 +274,14 @@ chains pay out of the bank link by link.
   are capped by the bank, so ripe ones wait for a bank that covers them, or for
   their last tick.
 - **Grimoire** — models magic capacity and regeneration from the game's own
-  formulas, and casts Force the Hand of Fate only while a production buff is up.
+  formulas, and casts Force the Hand of Fate knowing what it will conjure. The game
+  seeds every cast with the run's seed and the number of spells ever cast, both of
+  which are readable, so `src/strategy/fate.ts` works the outcome out in advance.
+  Click frenzy, building specials and Elder frenzy are held until a production buff
+  is running; Haggler's Charm moves past anything not worth waiting for. The panel
+  shows the next few fates, and `window.Alakazam.grimoire.forecast(20)` prints more.
+  If a cast ever comes out differently from its prediction, it goes back to casting
+  blind until the next save settles the count.
 - **Pantheon** — sets up the temple and then mostly leaves it alone, because swaps
   regenerate over hours. Which three spirits is priced rather than preset: every
   layout is scored against measured production, clicking and golden cookie income,
@@ -286,7 +293,8 @@ chains pay out of the bank link by link.
   every slot a tier, and that is the one place the two minigames meet.
 - **Golden cookies** — clicked immediately. Wrath cookies are held off while a
   combo is running, so a Clot or a Ruin cannot end it. Long buffs that are not a
-  combo, such as Sugar blessing, do not hold them off.
+  combo, such as Sugar blessing, do not hold them off. One conjured by a spell cast
+  from here is judged on what it is known to hold.
 - **Stock market** — the save records each good's hidden trend outright, so
   Alakazam trades on that. Switch trading off and it keeps reporting the signals
   without touching your money.

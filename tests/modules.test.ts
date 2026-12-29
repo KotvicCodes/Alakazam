@@ -620,13 +620,17 @@ test('more wizard towers make the casting cycle longer', () => {
 test('capped magic casts Haggler Charm when Force the Hand of Fate stays covered & holds back otherwise', () => {
     function grimoireBoot(barText, towers = 530) {
         const h = boot({
+            // no seed, so the outcome of the next cast cannot be worked out
             save: fx.save({
+                seed: '',
                 levels: { 7: 1 },
                 amounts: { 7: towers },
                 minigames: { 7: fx.grimoire({ magic: 100 }) }
             }).raw
         })
         const bar = new El('div', { id: 'grimoireBarText', text: barText })
+        // the bar is only live while the panel is showing
+        h.game.doc.getElementById('row7').classList.add('onMinigame')
         const spell0 = new El('div', { id: 'grimoireSpell0' })
         const spell4 = new El('div', { id: 'grimoireSpell4' })
         spell0.addEventListener('click', () => h.game.state.log.push('cast Conjure Baked Goods'))

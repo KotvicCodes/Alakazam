@@ -14,6 +14,8 @@ async function grimoire({
     const time = clock()
     const h = boot({ clock: time, save: fx.save({ dragonAura: savedAura }).raw })
     await h.A.store.ready('grimoire-regression')
+    // the bar is only live while the panel is showing
+    h.game.doc.getElementById('row7')?.classList.add('onMinigame')
     let combo = false
     const casts = []
     const bar = new El('div', { id: 'grimoireBarText', text: `${magic}/${maximum}` })
@@ -77,4 +79,20 @@ test('a stale Supreme Intellect discount cannot spend the undiscounted Fate rese
     await g.tick()
     assert.deepEqual(g.casts, [1])
     assert.equal(g.h.A.grimoire.state().magic, 11)
+})
+
+test('magic that can never pay for Fate is still spent, whatever Fate would say', async () => {
+    for (let cast = 0; cast < 6; cast++) {
+        const h = boot({
+            save: fx.save({ levels: { 7: 1 }, minigames: { 7: fx.grimoire({ cast }) } }).raw
+        })
+        await h.A.store.ready('grimoire-regression')
+        h.game.doc.getElementById('row7').classList.add('onMinigame')
+        const clicks = []
+        const conjure = new El('div', { id: 'grimoireSpell0' })
+        conjure.addEventListener('click', () => clicks.push(0))
+        h.game.doc.body.append(new El('div', { id: 'grimoireBarText', text: '20/20' }), conjure)
+        h.A.registry.get('grimoire').tick()
+        assert.deepEqual(clicks, [0], `cast ${cast}`)
+    }
 })
