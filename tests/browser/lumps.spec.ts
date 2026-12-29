@@ -71,8 +71,7 @@ test('Sugar frenzy is not mistaken for a combo or for golden cookie income', asy
         for (let i = 0; i < 20 && !buffs.active()[0]?.effect; i++) await registry.get('buffs').tick()
         Game.CalculateGains()
         await new Promise(resolve => setTimeout(resolve, 200))
-        income.stats()
-        registry.get('income').reset()
+        registry.get('income').reset({})
         await registry.get('income').tick()
         return {
             effect: buffs.active()[0].effect.key,
