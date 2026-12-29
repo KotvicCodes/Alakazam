@@ -27,22 +27,65 @@ export const api = (function () {
         { at: 600, price: 5e40 }
     ]
 
-    //* Cursor tiers
-    // these have prices of their own. From fifty cursors on they multiply Thousand
-    // fingers, which is nearly all a cursor makes by then.
-    const CURSOR_TIERS = [
-        { at: 50, price: 1e7, factor: 5 },
-        { at: 100, price: 1e8, factor: 10 },
-        { at: 150, price: 1e9, factor: 20 },
-        { at: 200, price: 1e10, factor: 20 },
-        { at: 250, price: 1e13, factor: 20 },
-        { at: 300, price: 1e16, factor: 20 },
-        { at: 350, price: 1e19, factor: 20 },
-        { at: 400, price: 1e22, factor: 20 },
-        { at: 450, price: 1e25, factor: 20 },
-        { at: 500, price: 1e28, factor: 20 },
-        { at: 550, price: 1e31, factor: 20 }
+    // the upgrades themselves, in the same order, by building
+    const TIER_UPGRADES = [
+        [],
+        [7, 8, 9, 44, 110, 192, 294, 307, 428, 480, 506, 662, 700, 743, 840],
+        [10, 11, 12, 45, 111, 193, 295, 308, 429, 481, 507, 663, 701, 744, 841],
+        [16, 17, 18, 47, 113, 195, 296, 309, 430, 482, 508, 664, 702, 745, 842],
+        [13, 14, 15, 46, 112, 194, 297, 310, 431, 483, 509, 665, 703, 746, 843],
+        [232, 233, 234, 235, 236, 237, 298, 311, 432, 484, 510, 666, 704, 747, 844],
+        [238, 239, 240, 241, 242, 243, 299, 312, 433, 485, 511, 667, 705, 748, 845],
+        [244, 245, 246, 247, 248, 249, 300, 313, 434, 486, 512, 668, 706, 749, 846],
+        [19, 20, 21, 48, 114, 196, 301, 314, 435, 487, 513, 669, 707, 750, 847],
+        [22, 23, 24, 49, 115, 197, 302, 315, 436, 488, 514, 670, 708, 751, 848],
+        [25, 26, 27, 50, 116, 198, 303, 316, 437, 489, 515, 671, 709, 752, 849],
+        [28, 29, 30, 51, 117, 199, 304, 317, 438, 490, 516, 672, 710, 753, 850],
+        [99, 100, 101, 102, 118, 200, 305, 318, 439, 491, 517, 673, 711, 754, 851],
+        [175, 176, 177, 178, 179, 201, 306, 319, 440, 492, 518, 674, 712, 755, 852],
+        [416, 417, 418, 419, 420, 421, 422, 423, 441, 493, 519, 675, 713, 756, 853],
+        [522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 676, 714, 757, 854],
+        [594, 595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 677, 715, 758, 855],
+        [684, 685, 686, 687, 688, 689, 690, 691, 692, 693, 694, 695, 716, 759, 856],
+        [730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 760, 857],
+        [826, 827, 828, 829, 830, 831, 832, 833, 834, 835, 836, 837, 838, 839, 858]
     ]
+    // what the first one of each costs, before any discount. The price in the store has
+    // discounts and free buildings in it, and the upgrades are not priced off that.
+    const BASE_PRICES = [
+        15, 100, 1100, 12000, 130000, 1.4e6, 2e7, 3.3e8, 5.1e9, 7.5e10, 1e12, 1.4e13, 1.7e14, 2.1e15,
+        2.6e16, 3.1e17, 7.1e19, 1.2e22, 1.9e24, 5.4e26
+    ]
+    // with both the building's and the tier's own heavenly upgrade, a tier is worth more
+    const UNSHACKLED_BUILDINGS = [
+        768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781, 782, 783, 784, 785, 786,
+        864
+    ]
+    const UNSHACKLED_TIERS = [787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798, 799, 800, 863]
+
+    //* Cursor tiers
+    // these have prices of their own, and there are two kinds. The first three double
+    // what a cursor and a click make on their own. Thousand fingers adds a tenth of a
+    // cookie to both for every other building, and the rest multiply just that.
+    const CURSOR_TIERS = [
+        { at: 1, id: 0, price: 100, doubles: true },
+        { at: 1, id: 1, price: 500, doubles: true },
+        { at: 10, id: 2, price: 1e4, doubles: true },
+        { at: 25, id: 3, price: 1e5, factor: 1 },
+        { at: 50, id: 4, price: 1e7, factor: 5 },
+        { at: 100, id: 5, price: 1e8, factor: 10 },
+        { at: 150, id: 6, price: 1e9, factor: 20 },
+        { at: 200, id: 43, price: 1e10, factor: 20 },
+        { at: 250, id: 82, price: 1e13, factor: 20 },
+        { at: 300, id: 109, price: 1e16, factor: 20 },
+        { at: 350, id: 188, price: 1e19, factor: 20 },
+        { at: 400, id: 189, price: 1e22, factor: 20 },
+        { at: 450, id: 660, price: 1e25, factor: 20 },
+        { at: 500, id: 764, price: 1e28, factor: 20 },
+        { at: 550, id: 873, price: 1e31, factor: 20 }
+    ]
+    const THOUSAND_FINGERS = 3
+    const FINGER = 0.1
 
     //* Achievements per building
     // the counts are the same for every building but the cursor
@@ -116,6 +159,9 @@ export const api = (function () {
         291: 0.1,
         641: 0.05
     }
+    // what makes the milk itself count for more. The aura and the spirit are in data/dragon
+    // and data/gods.
+    const SANTAS_MILK = { id: 166, gain: 0.05 }
     // every achievement that counts adds a twenty-fifth of a glass of milk
     const MILK_PER_ACHIEVEMENT = 1 / 25
     // shadow achievements give none
@@ -125,7 +171,13 @@ export const api = (function () {
 
     return {
         TIERS,
+        TIER_UPGRADES,
+        BASE_PRICES,
+        UNSHACKLED_BUILDINGS,
+        UNSHACKLED_TIERS,
         CURSOR_TIERS,
+        THOUSAND_FINGERS,
+        FINGER,
         CURSOR_COUNTS,
         ACHIEVEMENT_COUNTS,
         ACHIEVEMENTS,
@@ -133,6 +185,7 @@ export const api = (function () {
         BISCUIT_GAIN,
         BUILDING_COUNT,
         KITTENS,
+        SANTAS_MILK,
         MILK_PER_ACHIEVEMENT,
         SHADOW
     }
