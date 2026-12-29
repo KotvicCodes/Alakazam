@@ -126,6 +126,10 @@ export const api = (function () {
     //* slot
     // drag a spirit onto a slot. the spirit's handle is #templeGodDrag<id> and the
     // slots are #templeSlot0/1/2, diamond through jade.
+    //
+    // The game drops whatever is being dragged on any mouseup that reaches the
+    // document, and every click on the big cookie ends in one. So nothing else may
+    // click until the spirit has landed.
     async function slot(godId, slotIndex) {
         const source = document.getElementById('templeGodDrag' + godId)
         const target = document.getElementById('templeSlot' + slotIndex)
@@ -133,7 +137,19 @@ export const api = (function () {
             console.warn('Alakazam: pantheon controls not found, leaving the temple alone')
             return false
         }
-        const ok = await drag.dragTo(source, target)
+        const release = window.Alakazam.safety.isolate('pantheon')
+        if (!release) return false
+        let ok = false
+        try {
+            ok = await drag.dragTo(source, target)
+        } finally {
+            release()
+        }
+        const spirit = document.getElementById('templeGod' + godId)
+        if (spirit && !target.contains(spirit)) {
+            console.warn(`Alakazam: ${nameOf(godId)} did not stay in the ${SLOTS[slotIndex]} slot`)
+            return false
+        }
         if (ok) {
             store.update('pantheonSwaps', 0, n => n + 1)
             console.log(`Alakazam: slotting ${nameOf(godId)} into the ${SLOTS[slotIndex]} slot`)
