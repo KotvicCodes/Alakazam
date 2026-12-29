@@ -84,6 +84,7 @@ export const api = (function () {
 
         producedSinceSave += (cps * dt) / 1000
         saveWindowMs += dt
+        watchWithered()
         readWindfall()
     }
 
@@ -162,18 +163,48 @@ export const api = (function () {
 
     const DRAGON_GUTS = 21
 
+    const BUFF_LAG_MS = 1000
+
+    // how much larger production is than what the counter shows, and what the counter
+    // looked like when that was worked out
+    let withered = { whole: 1, shown: 0, buffs: '', buffsAt: 0, revision: null }
+
+    //* watchWithered
+    // The save says how many wrinklers are eating, up to a minute late, and the counter
+    // only that some are. But production itself does not go down between two saves, so
+    // when the counter does and no buff came or went, another one has latched on.
+    function watchWithered() {
+        const now = Date.now()
+        const shown = live.readGlobals().cps || 0
+        const running = live
+            .readBuffs()
+            .map(b => b.id)
+            .join()
+        const { revision } = save.stats()
+        const eating = document.getElementById('cookiesPerSecond')?.classList.contains('wrinkled')
+        const buffsAt = running === withered.buffs ? withered.buffsAt : now
+        let whole = 1
+        if (eating) {
+            const { wrinklersNumber = 0, dragonAura, dragonAura2 } = save.get()?.scalars || {}
+            const guts = dragonAura === DRAGON_GUTS || dragonAura2 === DRAGON_GUTS
+            const bite = WRINKLER_BITE * (guts ? 1.2 : 1)
+            const count = revision === withered.revision ? 1 : Math.max(1, wrinklersNumber)
+            whole = count * bite < 1 ? 1 / (1 - count * bite) : 1
+            if (revision === withered.revision) {
+                // the counter follows a buff a frame or more behind
+                const fell = now - buffsAt > BUFF_LAG_MS && shown > 0 && shown < withered.shown
+                whole = Math.max(whole, withered.whole * (fell ? withered.shown / shown : 1))
+            }
+        }
+        withered = { whole, shown, buffs: running, buffsAt, revision }
+        return whole
+    }
+
     //* grossCps
     // production before the wrinklers take their share. The counter shows what is left
-    // of it, while the game caps Lucky and the garden's payouts by the whole. The
-    // counter says whether anything is eating right now, and the save how many, up to a
-    // minute late. While the counter says so there is at least one.
+    // of it, while the game caps Lucky and the garden's payouts by the whole.
     function grossCps(cps) {
-        if (!document.getElementById('cookiesPerSecond')?.classList.contains('wrinkled')) return cps
-        const { wrinklersNumber = 0, dragonAura, dragonAura2 } = save.get()?.scalars || {}
-        const bite =
-            WRINKLER_BITE * (dragonAura === DRAGON_GUTS || dragonAura2 === DRAGON_GUTS ? 1.2 : 1)
-        const eaten = Math.max(1, wrinklersNumber) * bite
-        return eaten < 1 ? cps / (1 - eaten) : cps
+        return cps * watchWithered()
     }
 
     function shares() {
@@ -224,6 +255,7 @@ export const api = (function () {
         meanCps = baseCps = buffedCps = buffedShare = goldensOnScreen = windfallCps = 0
         samples = lastAt = producedSinceSave = saveWindowMs = 0
         earnedAtSave = lastRevision = lastRunId = null
+        withered = { whole: 1, shown: 0, buffs: '', buffsAt: 0, revision: null }
     }
 
     registry.register({ reset, name: 'income', interval: TICK_MS, setting: 'enabled', tick })
