@@ -84,7 +84,9 @@ export const api = (function () {
     // screen has got round to showing.
     function buildView(bank) {
         const globals = live.readGlobals()
-        const balance = Number.isFinite(bank) ? Math.min(bank, globals.cookies) : globals.cookies
+        // what turning the golden switch off again costs is spoken for
+        const free = globals.cookies - window.Alakazam.goldenSwitch.holding()
+        const balance = Number.isFinite(bank) ? Math.min(bank, free) : free
 
         const buildings = act.store.unitProducts().map(p => {
             const record = save.building(p.index)
@@ -169,6 +171,7 @@ export const api = (function () {
         const baseCps = income.grossCps(distorted ? measured.baseCps : cps)
         return window.Alakazam.strategy.reserve.model({
             upgrades: s.upgrades,
+            goldensOff: window.Alakazam.goldenSwitch.goldensOff(),
             elderWrath: s.scalars.elderWrath,
             baseCps,
             incomeMult: measured.measured ? 1 + measured.goldenCps / Math.max(1, measured.baseCps) : 1

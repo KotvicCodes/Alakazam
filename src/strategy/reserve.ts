@@ -82,10 +82,17 @@ export const api = (function () {
     //* model
     // what golden cookies are worth to the bank on this save. Null when there is
     // nothing to reserve for, which leaves the engine spending as it always has.
-    function model({ upgrades, elderWrath = 0, baseCps, incomeMult = 1 }: Record<string, any>) {
+    function model({
+        upgrades,
+        elderWrath = 0,
+        baseCps,
+        incomeMult = 1,
+        goldensOff
+    }: Record<string, any>) {
         if (!Array.isArray(upgrades) || !(baseCps > 0)) return null
         const has = id => !!(upgrades[id] && upgrades[id].bought)
-        if (has(GOLDEN_SWITCH_OFF)) return null
+        // the save is up to a minute behind the switch
+        if (goldensOff ?? has(GOLDEN_SWITCH_OFF)) return null
 
         const mod =
             (has(LUCKY_DAY) ? 0.5 : 1) *

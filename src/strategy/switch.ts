@@ -1,0 +1,69 @@
+// wrapped in an IIFE so its top-level names stay private: all content scripts
+// share one scope, so bare top-level declarations across files would collide
+export const api = (function () {
+    //! Golden Switch
+    // While it is on, no golden cookies come and production is half as high again, or
+    // more with Residual luck. Clicks follow production, so a Click frenzy gains the
+    // same share, and that is when it pays: an hour of production buys it, another
+    // hour gets the golden cookies back, and a good combo earns hundreds.
+    //
+    // Pure functions over the save and the measured income.
+
+    // stable upgrade ids from Cookie Clicker 2.058
+    const OFF = 331 // "Golden switch [off]" is the crate that turns it on
+    const ON = 332
+    const GET_LUCKY = 86
+    const RESIDUAL_LUCK = 365
+    // each of these is worth another ten percent under Residual luck
+    const LUCK = [52, 53, GET_LUCKY, 222, 282, 283, 284, 411, 412, 413]
+
+    const BONUS = 0.5
+    const LUCK_BONUS = 0.1
+    const PRICE_S = 3600
+
+    // what the game grants before anything makes it longer
+    const LASTS_S = { 'click frenzy': 13, dragonflight: 10 }
+
+    // what it earns has to cover the price this many times over: the buff may be cut
+    // short, and a smaller bank makes the next Lucky smaller
+    const MARGIN = 1.5
+
+    const has = (upgrades, id) => !!upgrades?.[id]?.bought
+
+    //* bonusOf
+    // the share the switch adds to production on this save
+    function bonusOf(upgrades) {
+        if (!has(upgrades, RESIDUAL_LUCK)) return BONUS
+        return BONUS + LUCK_BONUS * LUCK.filter(id => has(upgrades, id)).length
+    }
+
+    //* secondsLeft
+    // how long clicks stay multiplied, at the least. With two buffs running it is the
+    // one that ends first, since what is measured is both of them together.
+    function secondsLeft(buffs, upgrades) {
+        const left = buffs
+            .filter(b => LASTS_S[b.key])
+            .map(b => LASTS_S[b.key] * (has(upgrades, GET_LUCKY) ? 2 : 1) * (1 - b.progress))
+        return left.length > 0 ? Math.min(...left) : 0
+    }
+
+    //* rateOf
+    // Income per second out of how the bank moved, second best sample first. A Lucky
+    // or a wrinkler lifts one sample far above the rest, and anything bought lowers it.
+    function rateOf(samples) {
+        return samples.length < 2 ? 0 : Math.max(0, samples.slice().sort((a, b) => b - a)[1])
+    }
+
+    //* weigh
+    // `rate` is everything coming in right now, `cps` the production in it, which sets
+    // the price, and `baseCps` the production once the buffs are gone, which sets the
+    // price of the way back.
+    function weigh({ rate, cps, baseCps, seconds, bonus }) {
+        const gain = rate * seconds * bonus
+        const cost = PRICE_S * (cps + baseCps * (1 + bonus))
+        return { gain, cost, worth: cost > 0 && gain >= MARGIN * cost }
+    }
+
+    return { OFF, ON, PRICE_S, bonusOf, secondsLeft, rateOf, weigh }
+})()
+window.Alakazam.strategy.goldenSwitch = api

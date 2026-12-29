@@ -401,6 +401,12 @@ export const api = (function () {
             row('turned over', `${debug.ruin.sold} buildings`)
         }
 
+        if (debug.goldenSwitch && (debug.goldenSwitch.mine || debug.goldenSwitch.uses > 0)) {
+            section('golden switch')
+            row('now', debug.goldenSwitch.mine ? 'on for a combo' : debug.goldenSwitch.on ? 'on' : 'off')
+            row('combos', debug.goldenSwitch.uses)
+        }
+
         if (debug.seasons && (debug.seasons.season || debug.seasons.santa !== null)) {
             section('season')
             row('now', debug.seasons.season || 'none')
