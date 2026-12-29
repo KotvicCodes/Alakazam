@@ -5,6 +5,7 @@ export interface AlakazamAPI {
     parse: typeof import('../src/parse').api
     dragon: typeof import('../src/modules/dragon').api
     wrinklers: typeof import('../src/modules/wrinklers').api
+    seasons: typeof import('../src/modules/seasons').api
     garden: typeof import('../src/modules/garden').api
     shimmers: typeof import('../src/modules/shimmers').api
     autoclick: typeof import('../src/modules/autoclick').api
@@ -39,6 +40,7 @@ export interface AlakazamAPI {
         effects: typeof import('../src/data/effects').api
         buildings: typeof import('../src/data/buildings').api
         milestones: typeof import('../src/data/milestones').api
+        seasons: typeof import('../src/data/seasons').api
         plants: typeof import('../src/data/plants').api
         gods: typeof import('../src/data/gods').api
         clones: typeof import('../src/data/clones').api
@@ -48,6 +50,7 @@ export interface AlakazamAPI {
         drag: typeof import('../src/act/drag').api
         loans: typeof import('../src/act/loans').api
         wrinklers: typeof import('../src/act/wrinklers').api
+        santa: typeof import('../src/act/santa').api
         store: typeof import('../src/act/store').api
         ascend: typeof import('../src/act/ascend').api
     }
@@ -56,6 +59,7 @@ export interface AlakazamAPI {
         ascend: typeof import('../src/strategy/ascend').api
         reserve: typeof import('../src/strategy/reserve').api
         milestones: typeof import('../src/strategy/milestones').api
+        seasons: typeof import('../src/strategy/seasons').api
         fate: typeof import('../src/strategy/fate').api
         pantheon: typeof import('../src/strategy/pantheon').api
     }

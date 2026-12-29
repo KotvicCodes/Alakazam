@@ -162,16 +162,16 @@ above, and is the obvious next use of it.
 
 ---
 
-## 8. Seasons
+## ~~8. Seasons~~ (built, v1.4.7)
 
-Christmas, Halloween, Easter, Valentine's and Business Day each unlock their own
-upgrade set and their own achievements. Switching costs cookies and the cost rises
-with each switch, so the order matters: take the cheap seasonal upgrade sets
-early, and stay in whichever season is most useful for the current goal.
+`strategy/seasons.ts` picks the season and `modules/seasons.ts` clicks its biscuit:
+Valentine's Day first because its hearts unlock on the spot, then Christmas for Santa
+and the reindeer biscuits, Easter for the eggs, and Halloween once the run has
+wrinklers. A switch costs a minute of production that grows by half each time, so it
+stops at an hour. The biscuit of the running season is never clicked, because that
+would cancel it.
 
-`season`, `seasonT` and `seasonUses` are all in the save. Season switchers are
-currently classified as `skip` by the upgrade classifier, deliberately, because
-switching blind would be worse than not switching.
+Not covered: "Baby it's old outside", which needs a drag across the grandmas.
 
 ---
 
