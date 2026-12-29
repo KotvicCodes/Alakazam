@@ -177,11 +177,11 @@ test('wrinklers the save has not heard of are counted', async ({ game }: Record<
             Game.CalculateGains()
         }, amount)
     await cursors(-90)
-    await game.waitForFunction(() => Alakazam.live.readProducts()[0].owned === 110)
+    await game.waitForFunction(() => Alakazam.live.readProducts()[0]?.owned === 110)
     await settled()
     expect(await error()).toBeLessThan(0.02)
     await cursors(90)
-    await game.waitForFunction(() => Alakazam.live.readProducts()[0].owned === 200)
+    await game.waitForFunction(() => Alakazam.live.readProducts()[0]?.owned === 200)
     await settled()
     expect(await error()).toBeLessThan(0.02)
     // what a buff changes is not mistaken for a wrinkler either
