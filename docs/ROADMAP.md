@@ -10,30 +10,22 @@ structural state, and dispatched pointer events for every action.
 
 ---
 
-## 1. Wrinkler popping
+## ~~1. Wrinkler popping~~ (built, v1.4.4)
 
-**Why it is not done.** Wrinklers are drawn onto `#backgroundLeftCanvas`. There is
-no element for them and the game's stylesheet has no `.wrinkler` rule at all, so
-there is nothing to select or click. The selector the pre-1.1 measurement layer
-used matched zero every single time.
+Wrinklers are drawn onto `#backgroundLeftCanvas`, so there is no element to select.
+`src/act/wrinklers.ts` works from the layout instead, which never changes: slot `i`
+of `max` always stands at the same angle around the cookie. The colour along the
+body tells an ordinary wrinkler from a shiny one and from an empty slot, and the
+hand cursor the game shows over a wrinkler confirms it before anything is clicked.
 
-**What it needs.** Hit-testing the canvas. A wrinkler's position is deterministic
-from its index and the game's own layout maths, so the options are to derive the
-positions and click those points, or to sample the canvas pixels and find the
-sprites. Either produces a coordinate to dispatch a click at, which the input
-layer already supports.
+`src/modules/wrinklers.ts` decides when. A full set is popped once it holds what it
+digests in an interval that balances empty slots against idle cookies. Shiny ones,
+and any wrinkler standing next to one, are left alone. Fifty clicks on a single
+wrinkler earn Wrinkler poker on the way.
 
-**Rules once it works.** Let them accumulate, since a popped wrinkler returns more
-than it took. Pop the full set at the cap. Never pop a shiny one. Always pop
-everything before ascending, because the hoard is otherwise lost.
-
-`modules/wrinklers.js` already reads the count and hoard from the save and tells
-you when it is worth doing by hand.
-
-**Ascension protection is built.** The planner reads a live export through the
-game UI before taking loans or ascending. A valuable hoard blocks automation
-until it is collected or explicitly discarded for that decision. Automatic
-popping remains separate work.
+**Before an ascension** everything is popped, shiny ones too, since the run would
+take them with it. The planner still reads a live export before taking loans or
+ascending, and a hoard that will not go away still waits for the player.
 
 ---
 
@@ -197,8 +189,8 @@ accident of what the store scanner could see. `One mind`, `Communal brainsweep`
 and `Elder Pact` are classified `skip` by name in `measure/catalog.js`, alongside
 the pledge and the covenant. Every other research upgrade is an ordinary
 multiplier and is bought. Lifting the exception is a one-line change, and what it
-needs first is a policy: when to enter, and whether the wrinkler module is doing
-enough with the result to pay for the production penalty.
+needs first is a policy: when to enter. The wrinkler module now pops what the
+stages attract, so a full set pays for the production penalty.
 
 ---
 

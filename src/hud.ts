@@ -391,7 +391,8 @@ export const api = (function () {
         if (debug.wrinklers && debug.wrinklers.active > 0) {
             section('wrinklers')
             row('on the cookie', debug.wrinklers.active)
-            if (debug.wrinklers.worthPopping) row('advice', 'pop them by hand', true)
+            if (debug.wrinklers.poppedHere > 0) row('popped', debug.wrinklers.poppedHere)
+            if (debug.wrinklers.unreadable) row('advice', 'pop them by hand', true)
         }
 
         if (debug.achievements && debug.achievements.known > 0) {
