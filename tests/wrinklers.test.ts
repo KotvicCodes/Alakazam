@@ -75,7 +75,7 @@ async function hunt({ wrinklers = 10, hoard = 1e15, achievements = '' }: Record<
             }).raw
         )
     write()
-    const { A, debug } = await boot({
+    const { A, debug, game } = await boot({
         clock: { ...time, setTimeout, clearTimeout },
         localStorage: storage
     })
@@ -100,6 +100,7 @@ async function hunt({ wrinklers = 10, hoard = 1e15, achievements = '' }: Record<
         A,
         time,
         canvas,
+        doc: game.doc,
         debug: () => debug().wrinklers,
         tick: () => A.registry.get('wrinklers').tick(),
         rewrite: async saved => {
@@ -177,4 +178,37 @@ test('a collection that left one standing is not complete', async () => {
         await g.tick()
         assert.equal(g.A.wrinklers.collectedAt(), 0)
     }
+})
+
+test('a collection for an ascension takes back the advice to pop by hand', async () => {
+    const g = await hunt()
+    const { looks } = g.canvas
+    g.canvas.looks = null
+    await g.tick()
+    await g.tick()
+    assert.equal(g.debug().unreadable, true)
+    g.canvas.looks = looks
+    g.A.wrinklers.requestCollect()
+    await g.tick()
+    // the save still has a full set in it
+    await g.tick()
+    assert.equal(g.debug().unreadable, false)
+})
+
+test('a collection the tab was hidden for is not counted as a try', async () => {
+    const g = await hunt()
+    let tries = 0
+    assert.equal(
+        g.A.wrinklers.requestCollect(() => tries++),
+        true
+    )
+    g.doc.hidden = true
+    await g.tick()
+    g.doc.hidden = false
+    await g.tick()
+    assert.deepEqual([tries, g.A.wrinklers.collectedAt()], [0, 0])
+    g.A.wrinklers.requestCollect(() => tries++)
+    await g.tick()
+    assert.equal(tries, 1)
+    assert.ok(g.A.wrinklers.collectedAt() > 0)
 })

@@ -32,6 +32,8 @@ assertions exercise the generated extension JavaScript.
 
 - **Unit harness:** `npm test` recursively discovers `tests/**/*.test.ts` and
   passes explicit sorted filenames to `node --import tsx --test` without shell glob expansion.
+  At least five files run at once because they mostly wait on timers; pass
+  `--test-concurrency=1` after `npm test --` to serialize them.
   `.spec.ts` browser tests and helpers are excluded. The original 283 tests stay
   here, with two tests for clock/storage fixture isolation. `tests/harness.ts`
   loads generated scripts from `dist/` in manifest order into a VM, omitting the bootstrap unless

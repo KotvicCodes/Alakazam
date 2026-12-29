@@ -176,13 +176,14 @@ export const api = (function () {
     //* grossCps
     // production before the wrinklers take their share. The counter shows what is left
     // of it, while the game caps Lucky and the garden's payouts by the whole. The
-    // counter says whether anything is eating right now, and the save how many.
+    // counter says whether anything is eating right now, and the save how many, up to a
+    // minute late. While the counter says so there is at least one.
     function grossCps(cps) {
         if (!document.getElementById('cookiesPerSecond')?.classList.contains('wrinkled')) return cps
         const { wrinklersNumber = 0, dragonAura, dragonAura2 } = save.get()?.scalars || {}
         const bite =
             WRINKLER_BITE * (dragonAura === DRAGON_GUTS || dragonAura2 === DRAGON_GUTS ? 1.2 : 1)
-        const eaten = wrinklersNumber * bite
+        const eaten = Math.max(1, wrinklersNumber) * bite
         return eaten < 1 ? cps / (1 - eaten) : cps
     }
 

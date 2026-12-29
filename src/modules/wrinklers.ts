@@ -51,7 +51,7 @@ export const api = (function () {
     // how long to leave it when the wrinkler could not be reached at all
     const POKER_RETRY_MS = 30000
 
-    let wanted = false
+    let wanted: (() => void) | null = null
     let passAt = 0
     let collectedAt = 0
     let popped = 0
@@ -221,17 +221,21 @@ export const api = (function () {
             poker: poker.pokes,
             unreadable: advised
         }
-        // the game stops drawing and hit-testing in a tab nobody is looking at
+        // the game stops drawing and hit-testing in a tab nobody is looking at. Whoever
+        // asked can ask again, and has not been charged for this one.
         if (document.hidden) {
-            wanted = false
+            wanted = null
             return
         }
 
         // whoever asks has read a fresh export, so this does not wait for the save to
         // have heard of them
         if (wanted) {
-            wanted = false
-            if ((await collect({ shiny: true }))?.complete) collectedAt = Date.now()
+            wanted()
+            wanted = null
+            const pass = await collect({ shiny: true })
+            if (pass) advised = false
+            if (pass?.complete) collectedAt = Date.now()
             return
         }
         if (w.active <= 0) return
@@ -257,16 +261,17 @@ export const api = (function () {
 
     //* requestCollect
     // asked for by the ascension planner, which is about to end the run and lose
-    // them. Shiny ones go too.
-    function requestCollect() {
+    // them. Shiny ones go too. `tried` is told when a pass begins, which a tab hidden in
+    // the meantime can prevent.
+    function requestCollect(tried = () => {}) {
         if (!store.moduleEnabled('wrinklers') || document.hidden || !act.wrinklers.readable())
             return false
-        wanted = true
+        wanted = tried
         return true
     }
 
     function reset() {
-        wanted = false
+        wanted = null
         passAt = 0
         collectedAt = 0
         advised = false

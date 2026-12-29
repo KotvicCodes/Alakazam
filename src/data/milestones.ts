@@ -63,6 +63,21 @@ export const api = (function () {
     ]
     const UNSHACKLED_TIERS = [787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798, 799, 800, 863]
 
+    //* Discounts
+    // what each of these multiplies the price of an upgrade by. Five-finger discount does
+    // so once per hundred cursors, and Divine bakeries only for cookies, which the butter
+    // biscuits are.
+    const DISCOUNTS = { 161: 0.95, 168: 0.98, 223: 0.99, 286: 0.99, 638: 0.99, 875: 0.99 }
+    const FIVE_FINGER = { id: 368, factor: 0.99 }
+    const DIVINE_BAKERIES = { id: 287, factor: 0.2 }
+
+    //* Clicks
+    // what each of these multiplies a click by. Aura gloves does so by the level of the
+    // cursors, up to a level that Luminous gloves raises.
+    const CLICK_BOOSTS = { 164: 1.1, 225: 1.1, 290: 1.1, 649: 1.03 }
+    const AURA_GLOVES = { id: 719, gain: 0.05, cap: 10 }
+    const LUMINOUS_GLOVES = { id: 720, cap: 20 }
+
     //* Cursor tiers
     // these have prices of their own, and there are two kinds. The first three double
     // what a cursor and a click make on their own. Thousand fingers adds a tenth of a
@@ -162,6 +177,12 @@ export const api = (function () {
     // what makes the milk itself count for more. The aura and the spirit are in data/dragon
     // and data/gods.
     const SANTAS_MILK = { id: 166, gain: 0.05 }
+    // heavenly upgrades and fortunes do nothing while born again
+    const ASLEEP = [
+        ...UNSHACKLED_BUILDINGS,
+        ...UNSHACKLED_TIERS,
+        ...[286, 287, 290, 291, 368, 638, 641, 719, 720]
+    ]
     // every achievement that counts adds a twenty-fifth of a glass of milk
     const MILK_PER_ACHIEVEMENT = 1 / 25
     // shadow achievements give none
@@ -175,6 +196,12 @@ export const api = (function () {
         BASE_PRICES,
         UNSHACKLED_BUILDINGS,
         UNSHACKLED_TIERS,
+        DISCOUNTS,
+        FIVE_FINGER,
+        DIVINE_BAKERIES,
+        CLICK_BOOSTS,
+        AURA_GLOVES,
+        LUMINOUS_GLOVES,
         CURSOR_TIERS,
         THOUSAND_FINGERS,
         FINGER,
@@ -186,6 +213,7 @@ export const api = (function () {
         BUILDING_COUNT,
         KITTENS,
         SANTAS_MILK,
+        ASLEEP,
         MILK_PER_ACHIEVEMENT,
         SHADOW
     }
