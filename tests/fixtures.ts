@@ -91,7 +91,7 @@ function save(opts: Record<string, any> = {}) {
             opts.fullDate || 1750000000000,
             opts.lastDate != null ? opts.lastDate : now,
             opts.bakeryName || 'Test Bakery',
-            opts.seed || 'abcde'
+            opts.seed ?? 'abcde'
         ]
             .concat(opts.appearance != null ? [opts.appearance] : [])
             .join(';'),

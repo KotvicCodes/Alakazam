@@ -24,8 +24,8 @@ export const api = (function () {
     //     empty is the slowest possible way to run the minigame.
 
     const { simulateClick } = window.Alakazam.safety.input('grimoire')
-    const { parseGameNumber } = window.Alakazam.parse
-    const { live, save, store, registry, buffs } = window.Alakazam
+    const { parseGameNumber, firstNumberIn } = window.Alakazam.parse
+    const { live, save, store, registry, buffs, strategy } = window.Alakazam
 
     const INTERVAL_MS = 2000
     const FPS = 30
@@ -53,13 +53,56 @@ export const api = (function () {
     // is low, so idle spending only happens while comfortably full
     const IDLE_CAST_FRACTION = 0.95
 
+    // how far through a production buff a combo is still worth starting
+    const COMBO_PROGRESS = 0.85
+
+    // outcomes worked out ahead for the panel
+    const FORECAST = 5
+
     // the dragon aura that makes spells cheaper and backfires likelier, and by how
     // much either way
     const SUPREME_INTELLECT = 20
+    // and the one that lends out a tenth of every other aura
+    const REALITY_BENDING = 18
     const SPELL_DISCOUNT = 0.1
 
     let lastCastAt = 0
     let idleMagicBefore = null
+
+    // whether the last cast is known to have gone through
+    let settled = false
+
+    // the last known magic and when it was known, carried forward by the game's own
+    // regeneration curve while the panel is closed
+    let known: { magic: number; at: number } | null = null
+    let knownRevision = null
+    // magic only grows while the game is running, so a save from yesterday has as much
+    // of it as when it was written
+    const LOADED_AT = Date.now()
+    // spells ever cast and when that was known, for as long as no save is newer
+    // `outdated` is what the panel said before a cast nobody here made
+    let counted: { total: number; at: number; outdated?: number } | null = null
+    // the panel rounds from here on ("1.234 million"), and a seed needs every digit
+    const EXACT_BELOW = 1e6
+    const REDRAW_MS = 1000
+    // the season biscuit that was running when the current save was first seen
+    let seasonSeen = { revision: null, running: null }
+    const SEASON_SWITCHES = {
+        182: 'christmas',
+        183: 'halloween',
+        184: 'valentines',
+        185: 'fools',
+        209: 'easter'
+    }
+    // when the player last did something the save has yet to hear of, and the biscuit that
+    // was running at the time
+    const touched = { save: -Infinity, season: -Infinity, running: '' }
+    // a file is chosen first and read after, and nothing says when that is done
+    const LOAD_MS = 60000
+    let casting = false
+    // the save revision a prediction last failed at; see cast
+    let misreadAt = null
+    const fates = new WeakMap<Element, { effect: string; backfire: boolean }>()
 
     //! Formulas
 
@@ -110,10 +153,22 @@ export const api = (function () {
 
     //! Reading the current state
 
+    //* panelOpen
+    // the grimoire only redraws its text while its panel is showing. Closed, or
+    // behind the stats menu, the bar and the spell count keep whatever they last
+    // said, however long ago that was.
+    function panelOpen() {
+        const row = document.getElementById('row7')
+        if (row && !row.classList.contains('onMinigame')) return false
+        const game = document.getElementById('game')
+        return !(game && game.classList.contains('onMenu'))
+    }
+
     //* readBar
     // #grimoireBarText renders as "120/200 (+0.5/s)". it is live, unlike the save,
-    // so it is preferred; the save's magic figure is the fallback.
+    // so it is preferred while the panel is open to keep it that way.
     function readBar() {
+        if (!panelOpen()) return null
         const bar = document.getElementById('grimoireBarText')
         if (!bar) return null
         const match = /([\d.,a-zA-Z ]+)\/([\d.,a-zA-Z ]+)/.exec(bar.innerText || '')
@@ -124,6 +179,158 @@ export const api = (function () {
         return { magic, magicM }
     }
 
+    //* regrown
+    // how much magic there is some seconds after there was `magic` of it. The same
+    // square root curve secondsToRefill inverts.
+    function regrown(magic, seconds, magicM) {
+        const k = (0.002 * FPS) / Math.sqrt(Math.max(magicM, 100))
+        return Math.min(magicM, Math.pow(Math.sqrt(Math.max(0, magic)) + (k * seconds) / 2, 2))
+    }
+
+    //* estimateMagic
+    // what the bar would say if it were being drawn: the last figure known for
+    // certain, from the bar, the save or a cast made here, plus what has grown back.
+    function estimateMagic(magicM) {
+        const { revision, savedAt } = save.stats()
+        const fromSave = save.minigame('grimoire')
+        if (fromSave && revision !== knownRevision) {
+            knownRevision = revision
+            const at = Number.isFinite(savedAt) ? Math.max(savedAt, LOADED_AT) : Date.now()
+            if (!known || at >= known.at) known = { magic: fromSave.magic, at }
+        }
+        if (!known) return NaN
+        return regrown(known.magic, Math.max(0, Date.now() - known.at) / 1000, magicM)
+    }
+
+    //* spellPrice
+    // the cost printed on the spell, which the game keeps current even while the
+    // panel is closed. The formula covers a panel that has never been drawn.
+    function spellPrice(spell, magicM, discount?: any) {
+        const label = document.getElementById('grimoirePrice' + spell.id)
+        const shown = label ? parseGameNumber(label.innerText) : NaN
+        return Number.isFinite(shown) && shown > 0 ? shown : spellCost(spell, magicM, discount)
+    }
+
+    //* watchPlayer
+    // The save is up to a minute behind, and a closed panel says nothing. So a spell
+    // cast by hand, another save loaded or a season switched is noted as it happens, and
+    // whatever it changed is unknown until the panel or a save has it.
+    function watchPlayer(event) {
+        const target = event.target as HTMLElement
+        const now = Date.now()
+        const spell = target?.closest?.('[id^="grimoireSpell"]')
+        // whether there was magic for it is drawn late as well, so any click will do
+        if (spell && !casting) counted = { total: NaN, at: now, outdated: shownTotal() }
+        const biscuit = target?.closest?.('#toggleUpgrades .crate.upgrade')
+        if (biscuit && SEASON_SWITCHES[biscuit.getAttribute('data-id')]) {
+            touched.season = now
+            touched.running = runningBiscuit()
+        }
+        // a save is loaded from a file, or pasted into a prompt. The prompt that exports
+        // one looks the same, and mistaking it costs a minute without a forecast.
+        const pasted = target?.closest?.('#promptOption0') && document.getElementById('textareaPrompt')
+        if (pasted || (event.type === 'change' && target?.id === 'FileLoadInput')) touched.save = now
+    }
+
+    //* unsaved
+    // whether the newest save is from before something happened
+    function unsaved(at) {
+        return !(save.stats().savedAt > at)
+    }
+
+    //* shownTotal
+    // "Spells cast: 3 (total: 1,234)", in whichever language, as it was last drawn
+    function shownTotal() {
+        const label = /\(([^)]*)\)/.exec(document.getElementById('grimoireInfo')?.innerText || '')
+        return label ? firstNumberIn(label[1]) : NaN
+    }
+
+    //* castTotal
+    // how many spells this save has ever cast, which is the half of the seed that
+    // moves. The newest reading wins and not the largest, because loading an older
+    // save takes the count back. Null when nothing readable has it.
+    function castTotal() {
+        const now = Date.now()
+        const shown = panelOpen() ? shownTotal() : NaN
+        // a cast takes a moment to be drawn, and one made by hand is drawn once the
+        // figure moves, which a hidden tab can put off
+        const undrawn =
+            counted &&
+            (Number.isNaN(counted.total)
+                ? shown === counted.outdated
+                : shown < counted.total && now - counted.at < REDRAW_MS)
+        if (Number.isFinite(shown) && shown >= 0 && !undrawn) counted = { total: shown, at: now }
+        else if (counted && save.stats().savedAt > counted.at) counted = null
+
+        const saved = save.minigame('grimoire')
+        const total = counted ? counted.total : saved ? saved.spellsCastTotal : NaN
+        return total >= 0 && total < EXACT_BELOW ? total : null
+    }
+
+    //* runningBiscuit
+    // the season of the biscuit with a timer on it, if there is one
+    function runningBiscuit() {
+        const crate = Array.from(
+            document.querySelectorAll<HTMLElement>('#toggleUpgrades .crate.upgrade')
+        ).find(c => SEASON_SWITCHES[c.getAttribute('data-id')] && c.querySelector('.pieTimer'))
+        return crate ? SEASON_SWITCHES[crate.getAttribute('data-id')] : ''
+    }
+
+    //* currentSeason
+    // A season started from its biscuit shows a timer on it at once, a minute before
+    // the save knows. Null when one was running and is not any more: what follows it
+    // is up to the calendar.
+    function currentSeason() {
+        const { revision } = save.stats()
+        const running = runningBiscuit()
+        if (seasonSeen.revision !== revision) seasonSeen = { revision, running }
+        // the timer from before a switch stays until the store is redrawn, and with Eternal
+        // seasons there is none to see
+        if (touched.season > -Infinity && unsaved(touched.season))
+            return running && running !== touched.running ? running : null
+        if (running) return running
+        return seasonSeen.running ? null : save.get().scalars.season
+    }
+
+    //* fateState
+    // everything the next cast's outcome depends on, or null when any of it cannot
+    // be vouched for. Without it the module casts the way it did before it could
+    // see ahead.
+    function fateState() {
+        const s = save.get()
+        const cast = castTotal()
+        if (!save.trusted() || cast === null || !s.run || !s.run.seed) return null
+        if (misreadAt !== null && misreadAt === save.stats().revision) return null
+        if (touched.save > -Infinity && unsaved(touched.save + LOAD_MS)) return null
+        const season = currentSeason()
+        const effects = buffs.active().map(b => b.effect && b.effect.key)
+        // its drops look like golden cookies and do not count, so what does is unknown. A
+        // buff not named yet may be one.
+        if (season === null || effects.some(e => !e || e === 'cookie storm')) return null
+        const products = live.readProducts()
+        const aura = id => s.scalars.dragonAura === id || s.scalars.dragonAura2 === id
+        return {
+            seed: s.run.seed,
+            cast,
+            season,
+            shimmers: live.readShimmers().filter(x => x.type !== 'reindeer').length,
+            buildings: products.reduce((n, p) => n + (Number.isFinite(p.owned) ? p.owned : 0), 0),
+            supremeIntellect:
+                (aura(SUPREME_INTELLECT) ? 1 : 0) +
+                (aura(REALITY_BENDING) && s.scalars.dragonLevel >= SUPREME_INTELLECT + 4 ? 0.1 : 0),
+            dragonflight: effects.includes('dragonflight'),
+            adept: effects.includes('magic adept'),
+            inept: effects.includes('magic inept')
+        }
+    }
+
+    //* forecast
+    // the next few outcomes of Force the Hand of Fate, for the panel and the console
+    function forecast(count = 10) {
+        const s = fateState()
+        return s ? strategy.fate.forecast(s, count) : []
+    }
+
     function state() {
         const tower = save.building(7)
         const fromSave = save.minigame('grimoire')
@@ -131,12 +338,15 @@ export const api = (function () {
 
         if (!bar && !fromSave) return null
 
-        const towers = tower ? tower.amount : 0
+        const shop = live.readProducts().find(p => p.index === 7)
+        const towers = shop && Number.isFinite(shop.owned) ? shop.owned : tower ? tower.amount : 0
         const level = tower ? tower.level : 0
         const magicM = bar ? bar.magicM : maxMagic(towers, level)
-        const magic = bar ? bar.magic : fromSave.magic
+        if (bar) known = { magic: bar.magic, at: Date.now() }
+        const estimate = bar ? bar.magic : estimateMagic(magicM)
+        const magic = Number.isFinite(estimate) ? estimate : fromSave.magic
         const dragon = supremeIntellect()
-        const fthofCost = spellCost(FTHOF, magicM, dragon.discount)
+        const fthofCost = spellPrice(FTHOF, magicM, dragon.discount)
 
         return {
             unlocked: !!(bar || (fromSave && tower && tower.level >= 1)),
@@ -189,12 +399,66 @@ export const api = (function () {
     function cast(spell, why, magicBefore) {
         const button = document.getElementById('grimoireSpell' + spell.id)
         if (!button) return false
-        simulateClick(button)
+        // the game marks a spell ready while it can be paid for, panel open or not
+        const priced = !!document.getElementById('grimoirePrice' + spell.id)
+        if (priced && !button.classList.contains('ready')) return false
+
+        const from = fateState()
+        const total = castTotal()
+        const cost = spellPrice(spell, 0)
+        const onScreen = new Set(live.readShimmers().map(s => s.element))
+        casting = true
+        try {
+            simulateClick(button)
+        } finally {
+            casting = false
+        }
         lastCastAt = Date.now()
+        settled = priced
+        if (priced) {
+            if (total !== null) counted = { total: total + 1, at: lastCastAt }
+            known = { magic: Math.max(0, magicBefore - cost), at: lastCastAt }
+        }
+        const conjured = live.readShimmers().find(s => !onScreen.has(s.element))
+        if (spell === FTHOF && from && conjured) {
+            const fate = strategy.fate.predict(from)
+            // the one part of the outcome that shows is whether it backfired. If that
+            // was wrong the count or the seed is off, so stop predicting until the
+            // next save settles both rather than act on nonsense.
+            if (conjured.wrath === fate.backfire) fates.set(conjured.element, fate)
+            else {
+                misreadAt = save.stats().revision
+                counted = null
+            }
+        }
         idleMagicBefore = spell === HAGGLER ? magicBefore : null
         store.update('spellsCast', 0, n => n + 1)
         console.log(`Alakazam: casting ${spell.name} (${why})`)
         return true
+    }
+
+    //* followFate
+    // Casting with the outcome known. A combo outcome is worth holding for as long as
+    // it takes for a production buff to turn up, and Haggler's Charm is the cheapest
+    // way past an outcome that is not worth waiting for.
+    function followFate(s, fate, running) {
+        // a cast that cannot be confirmed gets time to show up before another
+        if (!settled && Date.now() - lastCastAt < 5000) return
+        // a buff about to end would run out before the conjured cookie is worth it
+        const combo =
+            running &&
+            buffs.active().some(b => b.effect && b.effect.production && b.progress < COMBO_PROGRESS)
+        const next = strategy.fate.plan({
+            state: fate,
+            magic: s.magic,
+            maxMagic: s.magicM,
+            fate: s.fthofCost,
+            skip: spellPrice(HAGGLER, s.magicM, s.discount),
+            combo
+        })
+        const { effect } = strategy.fate.predict(fate)
+        if (next === 'fate') cast(FTHOF, `it will conjure ${effect}`, s.magic)
+        else if (next === 'skip') cast(HAGGLER, `moving past ${effect}`, s.magic)
     }
 
     //! Tick
@@ -206,7 +470,18 @@ export const api = (function () {
         window.__alakazam.grimoire = { ...s, blocked: guard.blocked ? guard.reason : '' }
         if (guard.blocked) return
 
-        const comboReady = buffs.hasSpellComboBuff() && s.magic >= s.fthofCost
+        const running = buffs.hasSpellComboBuff()
+        const fate = fateState()
+        window.__alakazam.grimoire.forecast = fate
+            ? strategy.fate.forecast(fate, FORECAST).map(f => f.effect)
+            : []
+        // too few towers to ever pay for Fate leaves only the idle spells below
+        if (fate && s.fthofCost <= s.magicM) {
+            followFate(s, fate, running)
+            return
+        }
+
+        const comboReady = running && s.magic >= s.fthofCost
         // A confirmed idle cast must not delay a newly available combo. Keep
         // the normal cooldown until the live bar reflects that idle spend.
         const idleCastConfirmed = idleMagicBefore !== null && s.magic < idleMagicBefore
@@ -239,7 +514,22 @@ export const api = (function () {
         }
     }
 
-    registry.register({ name: 'grimoire', interval: INTERVAL_MS, tick })
+    // counts and magic belong to one save; an import or an ascension starts over
+    function reset() {
+        known = null
+        knownRevision = null
+        counted = null
+        misreadAt = null
+        seasonSeen = { revision: null, running: null }
+        lastCastAt = 0
+        settled = false
+        idleMagicBefore = null
+    }
+
+    document.addEventListener('click', watchPlayer, true)
+    document.addEventListener('change', watchPlayer, true)
+
+    registry.register({ name: 'grimoire', interval: INTERVAL_MS, reset, tick })
 
     return {
         state,
@@ -249,6 +539,9 @@ export const api = (function () {
         secondsToRefill,
         cycleSeconds,
         towerAdvice,
+        forecast,
+        // what a conjured cookie on screen is known to hold, if it was cast from here
+        fateOf: element => fates.get(element) || null,
         SPELLS
     }
 })()

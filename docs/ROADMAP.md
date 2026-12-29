@@ -103,8 +103,7 @@ stacked at once and then clicked into.
 The stack, roughly in the order it is assembled:
 1. Wait for a natural production buff (Frenzy, or better, a Building Special).
 2. Turn on the Golden Switch, then take the loans.
-3. Cast Force the Hand of Fate, hoping for Click Frenzy. A conjured golden cookie
-   rolls Click Frenzy far more often than a natural one does.
+3. Cast Force the Hand of Fate for the Click Frenzy lined up in it (built, item 6).
 4. Switch the dragon's auras to production ones.
 5. Sell every building contributing under a couple of percent of total output, for
    Godzamok's click bonus, which scales with buildings sold.
@@ -143,20 +142,16 @@ off by default with a visible countdown before each reload.
 
 ---
 
-## 6. Golden cookie prediction
+## ~~6. Golden cookie prediction~~ (built, v1.4.3)
 
-The save's run metadata includes `seed`, a five-letter string that seeds the
-game's random number generator. It is already parsed and exposed by
-`core/identity.js`, unused.
+Built as `strategy/fate.ts`: the game's seeded generator and the exact order
+`castSpell` draws from it. A browser test compares it with 6300 real casts across
+every season, golden cookies on screen, Magic adept and inept, Dragonflight, Supreme
+Intellect and a save with too few buildings for a special.
 
-With the seed and the number of spells cast, the outcome of the next Force the
-Hand of Fate is deterministic and can be computed ahead of casting. That turns
-combo setup from hoping for Click Frenzy into waiting for the cast that will give
-it. This is the single largest optimization left in the game.
-
-**What it needs.** A reimplementation of the game's seeded PRNG and the specific
-call sequence that produces a golden cookie's outcome. Substantial, self-contained
-and very testable, since the answer is checkable against what actually happens.
+Two things it does not use yet. A golden cookie left on screen makes a backfire
+likelier, which can turn a poor cast into an Elder frenzy. And natural golden cookies
+are not seeded, so nothing can be said about those.
 
 ---
 
