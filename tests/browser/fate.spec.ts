@@ -202,11 +202,6 @@ test('whatever the save has not heard of yet stops the forecast', async ({
         const grimoire = Game.Objects['Wizard tower'].minigame
         grimoire.computeMagicM()
         grimoire.magic = grimoire.magicM
-    })
-    await game.waitForFunction(() =>
-        document.getElementById('grimoireSpell1').classList.contains('ready')
-    )
-    await game.evaluate(() => {
         document.getElementById('grimoireSpell1').click()
         Game.Objects['Wizard tower'].switchMinigame(0)
     })

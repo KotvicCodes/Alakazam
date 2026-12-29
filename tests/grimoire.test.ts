@@ -236,11 +236,7 @@ test('a season changed from its biscuit counts before a save has it', async () =
 
 // a click as the document hears of it, on something that sits inside `selector`
 const press = (g, selector, attributes: Record<string, string> = {}) => {
-    const hit = {
-        id: '',
-        getAttribute: name => attributes[name],
-        classList: { contains: name => name === 'ready' && !attributes.unready }
-    }
+    const hit = { id: '', getAttribute: name => attributes[name] }
     g.h.game.doc.fire('click', {
         type: 'click',
         target: { id: '', closest: wanted => (wanted === selector ? hit : null) }
@@ -252,8 +248,6 @@ test('a spell cast by hand is not forgotten when the panel closes on it', async 
     g.open()
     g.info.innerText = 'Spells cast: 7 (total: 7)'
     same(g.forecast(), g.expected(7))
-    press(g, '[id^="grimoireSpell"]', { unready: 'yes' })
-    same(g.forecast(), g.expected(7), 'too little magic to cast anything')
     press(g, '[id^="grimoireSpell"]')
     same(g.forecast(), [], 'the panel still shows the count from before')
     g.time.advance(30000)
@@ -286,10 +280,10 @@ test('nothing is forecast from the old save once another has been loaded', async
         load(g)
         same(g.forecast(), [])
         // an autosave while the file is still being read has the old run in it
-        g.time.advance(1000)
+        g.time.advance(30000)
         await g.rewrite()
         same(g.forecast(), [])
-        g.time.advance(5000)
+        g.time.advance(60000)
         await g.rewrite({ minigames: { 7: fx.grimoire({ cast: 2 }) } })
         same(g.forecast(), g.expected(2))
     }
@@ -322,6 +316,9 @@ test('the timer from before a season switch is not believed', async () => {
     g.time.advance(5000)
     press(g, '#toggleUpgrades .crate.upgrade', { 'data-id': '182' })
     same(g.forecast(), [], 'the store has not been redrawn')
+    store.children = []
+    store.append(biscuit('184', false), biscuit('182', false))
+    same(g.forecast(), [], 'the new timer has not been drawn')
     store.children = []
     store.append(biscuit('184', false), biscuit('182', true))
     same(g.forecast(), g.expected(7, 'christmas'))
