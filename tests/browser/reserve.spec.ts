@@ -204,8 +204,11 @@ test('wrinklers the save has not heard of are counted', async ({ game }: Record<
     await settled()
     await error()
     await game.evaluate(() => {
-        document.querySelectorAll('#buffs .buff').forEach(b => b.remove())
-        Alakazam.income.grossCps(1)
+        const { live } = Alakazam
+        const { readBuffs } = live
+        live.readBuffs = () => []
+        Alakazam.income.grossCps(live.readGlobals().cps)
+        live.readBuffs = readBuffs
         Game.killBuff('Frenzy')
         Game.CalculateGains()
     })
