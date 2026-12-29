@@ -330,6 +330,7 @@ export const api = (function () {
         buildView,
         buyAll,
         inBuyAllWindow,
+        runAge,
         totalBought: () => bought,
         BUY_ALL_WINDOW_MS
     }

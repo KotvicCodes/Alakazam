@@ -403,6 +403,60 @@ export const api = (function () {
         }
     }
 
+    //! Sugar frenzy
+    // The heavenly upgrade "Sugar craving" puts a switch in the store that triples
+    // production for an hour, once per ascension, for a single lump. While everything
+    // earned goes back into the store that is two hours of a run saved whenever it is
+    // used, so there is no moment to wait for. It only has to miss the first half hour,
+    // which goes by faster than its cookies can be spent.
+
+    const SUGAR_FRENZY = 452
+    const FRENZY_AFTER_MS = 30 * 60 * 1000
+    const FRENZY_RETRY_MS = 5 * 60 * 1000
+    // the four minigames are worth more than anything else a lump can buy
+    const MINIGAMES = PLAN.filter(step => step.level === 1)
+
+    let frenzyTriedAt = 0
+
+    function frenzySwitch() {
+        const crate = document.querySelector<HTMLElement>(
+            `#toggleUpgrades .crate.upgrade[data-id="${SUGAR_FRENZY}"]`
+        )
+        return crate?.classList.contains('enabled') && !crate.querySelector('.pieTimer') ? crate : null
+    }
+
+    function wantsFrenzy(held) {
+        if (!(held >= 1) || !save.trusted() || pending.length > 0) return false
+        if (Date.now() - frenzyTriedAt < FRENZY_RETRY_MS) return false
+        if (!(window.Alakazam.purchase.runAge() >= FRENZY_AFTER_MS)) return false
+        const phase = window.__alakazam.ascend?.phase
+        if (phase && phase !== 'watching') return false
+        const buildings = levels()
+        return MINIGAMES.every(step => buildings[step.building]?.level >= step.level) && !!frenzySwitch()
+    }
+
+    async function useFrenzy(lease) {
+        frenzyTriedAt = Date.now()
+        if (spendPrompt()) return false
+        simulateClick(frenzySwitch())
+        let prompt = null
+        try {
+            // it asks first, unless the player turned that off
+            await window.Alakazam.transactions.until(lease, () => {
+                prompt = spendPrompt()
+                return prompt || !frenzySwitch()
+            })
+            if (prompt) {
+                if (!lease.valid() || window.Alakazam.parse.firstNumberIn(prompt.innerText) !== 1)
+                    return false
+                simulateClick(el('promptOption0'))
+            }
+            return !!(await window.Alakazam.transactions.until(lease, () => !frenzySwitch()))
+        } finally {
+            if (prompt && spendPrompt() === prompt) simulateClick(el('promptOption1'))
+        }
+    }
+
     //! Tick
 
     //* banked
@@ -441,6 +495,17 @@ export const api = (function () {
 
         const held = banked()
         if (!Number.isFinite(held)) return
+        if (wantsFrenzy(held)) {
+            const lease = window.Alakazam.transactions.acquire('lumps')
+            if (!lease) return
+            try {
+                if (await useFrenzy(lease)) console.log('Alakazam: tripling production for an hour')
+            } finally {
+                lease.release()
+            }
+            return
+        }
+
         const spend = nextSpend(held)
         if (spend) {
             console.log(`Alakazam: levelling ${spend.name} for ${spend.cost} sugar lumps (${spend.why})`)

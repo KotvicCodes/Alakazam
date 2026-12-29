@@ -99,7 +99,7 @@ export const api = (function () {
         const phase = window.__alakazam.ascend?.phase
         if (phase && phase !== 'watching') return
         // neither is worth a second of a combo
-        if (buffs.blocksAscension() || document.hidden) return
+        if (buffs.comboRunning() || document.hidden) return
 
         if (s.hat && s.santaLevel < SANTA_MAX && Date.now() >= santaRetryAt) {
             if (strategy.santaAffordable(s.santaLevel, s.bank)) {

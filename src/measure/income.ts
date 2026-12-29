@@ -68,7 +68,8 @@ export const api = (function () {
         lastAt = now
 
         const globals = live.readGlobals()
-        const cps = Number.isFinite(globals.cps) ? globals.cps : 0
+        const shown = Number.isFinite(globals.cps) ? globals.cps : 0
+        const cps = shown / buffs.background()
         const buffed = buffs.hasProductionBuff()
         const shimmers = live.readShimmers().filter(s => !s.wrath).length
 
@@ -82,7 +83,7 @@ export const api = (function () {
             baseCps = baseCps === 0 ? cps : decay(baseCps, cps, dt)
         }
 
-        producedSinceSave += (cps * dt) / 1000
+        producedSinceSave += (shown * dt) / 1000
         saveWindowMs += dt
         watchWithered()
         readWindfall()

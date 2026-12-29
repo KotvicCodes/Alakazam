@@ -253,9 +253,7 @@ purchased last playthrough", and after the reset there is no last playthrough.
   needing rapid successive clicks. The shimmer module already clicks fast enough;
   what is missing is not clicking one too early, since chain payouts scale with
   how long the chain has run.
-- **Sugar Frenzy.** Spending 100 banked sugar lumps for triple production for an
-  hour. The lump planner banks to 100 already, so the decision is when spending
-  them beats holding them.
+- ~~**Sugar Frenzy.**~~ Built in `modules/lumps.ts`, v1.4.10. It costs one lump.
 - **Golden Switch and Shimmering Veil.** Late-game toggles trading golden cookies
   or clicks for flat production. Correct for idle play, wrong during a combo, so
   they belong to the combo orchestrator.
