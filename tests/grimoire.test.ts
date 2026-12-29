@@ -250,6 +250,8 @@ test('a spell cast by hand is not forgotten when the panel closes on it', async 
     same(g.forecast(), g.expected(7))
     press(g, '[id^="grimoireSpell"]')
     same(g.forecast(), [], 'the panel still shows the count from before')
+    g.time.advance(30000)
+    same(g.forecast(), [], 'and does for as long as the tab is hidden')
     g.h.game.doc.getElementById('row7').classList.remove('onMinigame')
     g.time.advance(5000)
     same(g.forecast(), [], 'and never got to show the new one')
@@ -277,7 +279,11 @@ test('nothing is forecast from the old save once another has been loaded', async
         g.time.advance(5000)
         load(g)
         same(g.forecast(), [])
-        g.time.advance(5000)
+        // an autosave while the file is still being read has the old run in it
+        g.time.advance(30000)
+        await g.rewrite()
+        same(g.forecast(), [])
+        g.time.advance(60000)
         await g.rewrite({ minigames: { 7: fx.grimoire({ cast: 2 }) } })
         same(g.forecast(), g.expected(2))
     }
@@ -293,4 +299,27 @@ test('a season switched without a timer waits for the save', async () => {
     g.time.advance(5000)
     await g.rewrite({ season: 'valentines' })
     same(g.forecast(), g.expected(7, 'valentines'))
+})
+
+test('the timer from before a season switch is not believed', async () => {
+    const g = await oracle({ season: 'valentines' })
+    const { doc } = g.h.game
+    const biscuit = (id, running) => {
+        const crate = new El('div', { class: 'crate upgrade' })
+        crate.setAttribute('data-id', id)
+        if (running) crate.append(new El('div', { class: 'pieTimer' }))
+        return crate
+    }
+    const store = doc.getElementById('toggleUpgrades')
+    store.append(biscuit('184', true), biscuit('182', false))
+    same(g.forecast(), g.expected(7, 'valentines'))
+    g.time.advance(5000)
+    press(g, '#toggleUpgrades .crate.upgrade', { 'data-id': '182' })
+    same(g.forecast(), [], 'the store has not been redrawn')
+    store.children = []
+    store.append(biscuit('184', false), biscuit('182', false))
+    same(g.forecast(), [], 'the new timer has not been drawn')
+    store.children = []
+    store.append(biscuit('184', false), biscuit('182', true))
+    same(g.forecast(), g.expected(7, 'christmas'))
 })

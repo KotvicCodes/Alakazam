@@ -212,12 +212,15 @@ export const api = (function () {
         cursorLevel
     }: Record<string, any>) {
         const rate = Math.max(cps || 0, effectiveCps || 0)
-        if (!(cps > 0) || !Array.isArray(achievements)) return []
+        // at the very start clicks are all there is
+        if (!(rate > 0) || !Array.isArray(achievements)) return []
         const cursors = buildings.find(b => b.index === 0)?.owned
         const run = { upgrades, ascensionMode, auras, dragonLevel, slots, cursorLevel, cursors }
         const has = owns(run)
         const perAchievement = cps * milkGain(upgrades, achievements, milkStrength(run), ascensionMode)
-        const priced = upgradePrice(run)
+        // the cursors make it cheaper, and there may be more of them by then
+        const priced = (at, options?: { cookie: boolean }) =>
+            upgradePrice({ ...run, cursors: Math.max(cursors || 0, at || 0) }, options)
         const clicked = clicksPerSecond * clickStrength(run)
         const missing = id => achievements.length > id && !achievements[id]
         const unit = b => (b.perUnitCps > 0 ? b.perUnitCps : b.baseCps)
@@ -241,7 +244,7 @@ export const api = (function () {
                 const wins = achievement !== undefined && counts[next] <= tier.at
                 add(
                     tier.at,
-                    tier.price * priced,
+                    tier.price * priced(b.index === 0 ? tier.at : 0),
                     tier.at * unit(b) * tier.gain +
                         tier.click * clicked +
                         (wins && missing(achievement) ? perAchievement : 0)
@@ -255,7 +258,7 @@ export const api = (function () {
             for (const goal of EVERY) {
                 if (!missing(goal.id)) continue
                 const needs = {}
-                let cost = (goal.biscuit || 0) * upgradePrice(run, { cookie: true })
+                let cost = (goal.biscuit || 0) * priced(goal.count(0, BUILDING_COUNT), { cookie: true })
                 let gain = perAchievement + (goal.biscuit ? cps * BISCUIT_GAIN : 0)
                 for (const b of buildings) {
                     const at = goal.count(b.index, BUILDING_COUNT)
