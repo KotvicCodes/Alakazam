@@ -44,8 +44,9 @@ export const api = (function () {
 
     //* termGain
     // one effect of one spirit at one tier, in cookies per second
-    // `ruinCps` is what Godzamok adds to clicking in the layout being scored
-    function termGain(term, tier, state, ruinCps) {
+    // `ruin` is what Godzamok brings in in the layout being scored: `gross` is what it
+    // adds to the click income, `net` is what is left of that after the sales
+    function termGain(term, tier, state, ruin) {
         const value = term.values[tier]
         const cps = state.cps || 0
 
@@ -54,7 +55,7 @@ export const api = (function () {
                 return { gain: value * cps, why: `${pct(value)} production` }
             case 'click':
                 return {
-                    gain: value * ((state.clickCps || 0) + ruinCps),
+                    gain: value * ((state.clickCps || 0) + ruin.gross),
                     why: `${pct(value)} clicking`
                 }
             case 'goldenRate':
@@ -102,8 +103,8 @@ export const api = (function () {
                 }
             }
             case 'clickPerSale':
-                return ruinCps > 0
-                    ? { gain: ruinCps, why: 'selling cheap buildings for click power' }
+                return ruin.net > 0
+                    ? { gain: ruin.net, why: 'selling cheap buildings for click power' }
                     : { gain: 0, why: 'no building is cheap enough to sell for clicks' }
             case 'lumps':
                 return { gain: 0, why: 'faster lumps, which are not income' }
@@ -128,13 +129,13 @@ export const api = (function () {
         let moving = false
         let assumed = false
         const ruinSlot = slots.indexOf(GODZAMOK)
-        const ruinCps = (ruinSlot !== -1 && state.ruinCps?.[tiers[ruinSlot]]) || 0
+        const ruin = (ruinSlot !== -1 && state.ruin?.[tiers[ruinSlot]]) || { gross: 0, net: 0 }
 
         for (let slot = 0; slot < 3; slot++) {
             const god = slots[slot]
             if (god === -1 || god === undefined || god === null) continue
             for (const term of effectsOf(god)) {
-                const out = termGain(term, tiers[slot], state, ruinCps)
+                const out = termGain(term, tiers[slot], state, ruin)
                 gain += out.gain
                 if (out.moving) moving = true
                 if (out.assumed) assumed = true

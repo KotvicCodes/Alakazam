@@ -104,8 +104,8 @@ test('Godzamok is worth what turning over cheap buildings brings in', () => {
     assert.equal(idle.gain, 0)
     assert.match(idle.terms[0].why, /cheap enough/)
 
-    const ruinCps = [4e12, 2e12, 1e12]
-    const run = { ...IDLE_RUN, ruinCps }
+    const ruin = [4e12, 2e12, 1e12].map(net => ({ gross: 1.5 * net, net }))
+    const run = { ...IDLE_RUN, ruin }
     assert.equal(S.score([GODZAMOK, -1, -1], run).gain, 4e12)
     assert.equal(S.score([-1, -1, GODZAMOK], run).gain, 1e12)
     assert.equal(S.score([-1, -1, GODZAMOK], { ...run, promoted: true }).gain, 2e12)
@@ -114,9 +114,12 @@ test('Godzamok is worth what turning over cheap buildings brings in', () => {
 
 test('Muridal is worth more next to Godzamok', () => {
     const S = boot({}).A.strategy.pantheon
-    const run = { ...IDLE_RUN, ruinCps: [4e12, 2e12, 1e12] }
+    const ruin = [4e12, 2e12, 1e12].map(net => ({ gross: 1.5 * net, net }))
+    const run = { ...IDLE_RUN, ruin }
     const apart = S.score([GODZAMOK, -1, -1], run).gain + S.score([-1, MURIDAL, -1], run).gain
-    assert.ok(S.score([GODZAMOK, MURIDAL, -1], run).gain > apart)
+    // ten percent of every cookie the bonus brings in. The sales cost the same either way
+    const together = S.score([GODZAMOK, MURIDAL, -1], run).gain
+    assert.ok(Math.abs(together - apart - 0.1 * 6e12) < 1e-6 * together)
 })
 
 test('Cyclius is scored at its current phase but never chosen', () => {

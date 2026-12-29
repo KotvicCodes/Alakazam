@@ -100,12 +100,14 @@ export const api = (function () {
         }
     }
 
-    //* income
-    // the same, as cookies per second, for comparing the spirit with the others
-    function income(state) {
-        return plan(state).net / (DURATION_S + GAP_S)
+    //* earnings
+    // the same, as cookies per second, for comparing the spirit with the others. `gross`
+    // is what it adds to the click income, and `net` is that without what the sales cost
+    function earnings(state) {
+        const { gain, net } = plan(state)
+        return { gross: gain / (DURATION_S + GAP_S), net: net / (DURATION_S + GAP_S) }
     }
 
-    return { plan, income, rebuyCost, lotOf, BULKS, FODDER, REFUND, DURATION_S }
+    return { plan, earnings, rebuyCost, lotOf, BULKS, FODDER, REFUND, DURATION_S }
 })()
 window.Alakazam.strategy.ruin = api

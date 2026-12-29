@@ -52,7 +52,16 @@ test('without clicks or without the spirit there is nothing to gain', () => {
     const mines = [{ index: MINE, owned: 100, price: 1 }]
     assert.equal(plan(mines, { clickCps: 0 }).sold, 0)
     assert.equal(plan(mines, { perSale: 0 }).sold, 0)
-    assert.equal(R.income({ buildings: mines, clickCps: 0, perSale: 0.01, bank: 1e12 }), 0)
+    const idle = R.earnings({ buildings: mines, clickCps: 0, perSale: 0.01, bank: 1e12 })
+    assert.deepEqual({ ...idle }, { gross: 0, net: 0 })
+})
+
+test('what the sales add to clicking is kept apart from what they cost', () => {
+    const buildings = [{ index: MINE, owned: 100, price: 1e3 }]
+    const { gross, net } = R.earnings({ buildings, clickCps: 1e6, perSale: 0.01, bank: 1e12 })
+    const { gain, cost } = plan(buildings)
+    assert.ok(cost > 0)
+    assert.ok(Math.abs(gross / net - gain / (gain - cost)) < 1e-9)
 })
 
 test('Earth Shatterer makes a sale cheaper', () => {

@@ -8,7 +8,7 @@ export const api = (function () {
     // question to decide whether the spirit deserves a slot at all.
 
     const { save, live, store, registry, act, buffs, clicks, catalog, transactions } = window.Alakazam
-    const { plan, income, BULKS, REFUND, DURATION_S } = window.Alakazam.strategy.ruin
+    const { plan, earnings, BULKS, REFUND, DURATION_S } = window.Alakazam.strategy.ruin
     const { EFFECTS, TIERS } = window.Alakazam.data.gods
 
     const INTERVAL_MS = 500
@@ -38,10 +38,14 @@ export const api = (function () {
     const owed = new Map<number, number>()
     let owedUntil = 0
     let buildings = []
-    let estimate = [0, 0, 0]
+    let estimate = nothing()
     let estimatedAt = 0
     let fruitlessRevision = null
     let playerInStoreAt = 0
+
+    function nothing() {
+        return PER_SALE.map(() => ({ gross: 0, net: 0 }))
+    }
 
     for (const type of ['pointermove', 'pointerdown']) {
         document.addEventListener(
@@ -111,20 +115,25 @@ export const api = (function () {
     // what the spirit would bring in per second from each tier, for the pantheon
     function refreshEstimate(now) {
         const each = store.moduleEnabled('autoclick') ? clicks.plainClickCps() : 0
-        const fresh = PER_SALE.map(value => income(view(value, each)))
+        const fresh = PER_SALE.map(value => earnings(view(value, each)))
         const weight = estimatedAt ? Math.min(1, (now - estimatedAt) / ESTIMATE_MS) : 1
-        estimate = estimate.map((old, i) => old + (fresh[i] - old) * weight)
+        const toward = (old, next) => old + (next - old) * weight
+        estimate = estimate.map((old, i) => ({
+            gross: toward(old.gross, fresh[i].gross),
+            net: toward(old.net, fresh[i].net)
+        }))
         // nothing is known before clicks are measured, and zero is not a first reading
         if (clicks.measured()) estimatedAt = now
     }
 
-    function incomeByTier() {
-        return store.moduleEnabled('ruin') ? estimate.slice() : [0, 0, 0]
+    function earningsByTier() {
+        return store.moduleEnabled('ruin') ? estimate.slice() : nothing()
     }
 
-    // the part of the measured click income that is already coming from here
+    // the part of the measured click income that is already coming from here. The sales
+    // are paid for from the bank, so what they cost was never in that measurement.
     function earning() {
-        return casts > 0 && tier() !== -1 ? incomeByTier()[tier()] : 0
+        return casts > 0 && tier() !== -1 ? earningsByTier()[tier()].gross : 0
     }
 
     function countOf(index) {
@@ -213,7 +222,7 @@ export const api = (function () {
         bonus = sold = 0
         owed.clear()
         buildings = []
-        estimate = [0, 0, 0]
+        estimate = nothing()
         estimatedAt = 0
         fruitlessRevision = null
         clicks.setMultiplier(1)
@@ -221,6 +230,6 @@ export const api = (function () {
 
     registry.register({ name: 'ruin', interval: INTERVAL_MS, reset, tick })
 
-    return { incomeByTier, earning }
+    return { earningsByTier, earning }
 })()
 window.Alakazam.ruin = api
