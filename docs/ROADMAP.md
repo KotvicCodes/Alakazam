@@ -99,9 +99,8 @@ The stack, roughly in the order it is assembled:
 4. Switch the dragon's auras to production ones.
 5. Sell the cheap buildings for Godzamok's click bonus and buy them back (built,
    `strategy/ruin.ts` and `modules/ruin.ts`, v1.4.8). That runs all the time and not
-   only in a combo, because it pays for itself without one. Selling a second and third
-   time inside the same ten seconds adds to the bonus, and is worth it during a Click
-   frenzy; that is still open.
+   only in a combo, because it pays for itself without one. Sales inside the same
+   ten seconds add up, so it repeats them during a Click frenzy.
 6. Click for the duration.
 
 **What Alakazam already has.** Buff detection by name in `measure/live.js`, spell

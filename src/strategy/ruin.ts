@@ -53,8 +53,16 @@ export const api = (function () {
     //* plan
     // which buildings to sell out of, best first, and what that is worth. `perSale`
     // is the click bonus of one sale in the slot the spirit is in, and `clickCps`
-    // the click income without any bonus of this kind.
-    function plan({ buildings, clickCps, perSale, bank, refund = REFUND }: Record<string, any>) {
+    // the click income without any bonus of this kind. `seconds` is how long the bonus
+    // still has to run, for a sale that adds to one that is already there.
+    function plan({
+        buildings,
+        clickCps,
+        perSale,
+        bank,
+        refund = REFUND,
+        seconds = DURATION_S
+    }: Record<string, any>) {
         const none = { sell: [], sold: 0, cost: 0, gain: 0, net: 0 }
         if (!(clickCps > 0) || !(perSale > 0)) return none
         const sell = []
@@ -72,7 +80,7 @@ export const api = (function () {
                     ...lot,
                     price,
                     cost: price * (1 - refund) + (b.perUnitCps || 0) * count * GAP_S,
-                    gain: clickCps * perSale * count * DURATION_S
+                    gain: clickCps * perSale * count * seconds
                 }
             })
             .filter(b => b.gain > b.cost * MARGIN)
@@ -98,6 +106,6 @@ export const api = (function () {
         return plan(state).net / (DURATION_S + GAP_S)
     }
 
-    return { plan, income, rebuyCost, lotOf, BULKS, FODDER, REFUND }
+    return { plan, income, rebuyCost, lotOf, BULKS, FODDER, REFUND, DURATION_S }
 })()
 window.Alakazam.strategy.ruin = api

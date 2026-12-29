@@ -43,6 +43,11 @@ test('the bank has to cover all of it twenty times over', () => {
     assert.equal(plan(mines, { bank: price * 19 }).sold, 0)
 })
 
+test('a sale that adds to a running bonus is worth only what is left of it', () => {
+    const mines = [{ index: MINE, owned: 100, price: 1e3 }]
+    assert.equal(plan(mines, { seconds: 4 }).gain, plan(mines).gain * 0.4)
+})
+
 test('without clicks or without the spirit there is nothing to gain', () => {
     const mines = [{ index: MINE, owned: 100, price: 1 }]
     assert.equal(plan(mines, { clickCps: 0 }).sold, 0)

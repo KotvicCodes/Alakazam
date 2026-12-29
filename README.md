@@ -309,8 +309,10 @@ chains pay out of the bank link by link.
   one percent to clicking for ten seconds. So the cheap buildings are sold in full
   hundreds and bought straight back each time the bonus runs out, as long as the clicks
   bring in at least twice what that costs and the bank covers it twenty times over.
-  Cursors, grandmas and buildings with a minigame are never sold. The pantheon knows
-  what this earns and slots the spirit when it beats the others.
+  During a Click frenzy or Dragonflight it sells again and again, because sales within
+  the same ten seconds add up. Cursors, grandmas and buildings with a minigame are never
+  sold, and nothing is while your own pointer is in the store. The pantheon knows what
+  this earns and slots the spirit when it beats the others.
 - **Golden cookies** — clicked immediately. Wrath cookies are held off while a
   combo is running, so a Clot or a Ruin cannot end it. Long buffs that are not a
   combo, such as Sugar blessing, do not hold them off. One conjured by a spell cast

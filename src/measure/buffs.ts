@@ -30,6 +30,31 @@ export const api = (function () {
     // allows old instances to be collected after removal.
     const names = new WeakMap()
 
+    // The game adds a buff by writing the whole list again, which replaces the nodes of
+    // all the others. A node that takes the place of one with the same id in that same
+    // write is the same buff, so it keeps the name.
+    let watched = null
+    const observer =
+        window.MutationObserver &&
+        new MutationObserver(records => {
+            for (const { removedNodes, addedNodes } of records) {
+                for (const old of Array.from(removedNodes) as HTMLElement[]) {
+                    const name = names.get(old)
+                    const heir =
+                        name && (Array.from(addedNodes) as HTMLElement[]).find(n => n.id === old.id)
+                    if (heir) names.set(heir, name)
+                }
+            }
+        })
+
+    function watch() {
+        const list = document.getElementById('buffs')
+        if (!observer || !list || list === watched) return
+        watched = list
+        observer.disconnect()
+        observer.observe(list, { childList: true })
+    }
+
     function elements() {
         const out = []
         document.querySelectorAll<HTMLElement>('#buffs .buff').forEach(el => out.push(el))
@@ -166,6 +191,7 @@ export const api = (function () {
     }
 
     function tick() {
+        watch()
         return identify()
     }
 

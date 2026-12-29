@@ -108,3 +108,34 @@ test('stops selling when the spirit turns out to be gone', async ({ game }: Reco
     })
     expect(sold).toBe(0)
 })
+
+test('sells again within the same bonus while a click is worth hundreds', async ({
+    game
+}: Record<string, any>) => {
+    await late(game)
+    await game.evaluate(() => Game.gainBuff('click frenzy', 60, 777))
+    await expect
+        .poll(() =>
+            game.evaluate(async () => {
+                await Alakazam.registry.get('buffs').tick()
+                return Alakazam.buffs.active().map(buff => buff.effect?.key)
+            })
+        )
+        .toEqual(['click frenzy'])
+    await tick(game)
+    await tick(game)
+    const after = await state(game)
+    expect(after).toMatchObject({ mines: 137, factories: 85 })
+    expect(after.bonus).toBeCloseTo(3.6, 6)
+    expect(after.mult).toBeCloseTo(4.6, 6)
+})
+
+test('keeps its hands off the store while the player is in it', async ({
+    game
+}: Record<string, any>) => {
+    await late(game)
+    await game.hover('#product3')
+    await tick(game)
+    expect((await state(game)).mult).toBeUndefined()
+    expect(await game.evaluate(() => window.__alakazam.ruin.casts)).toBe(0)
+})

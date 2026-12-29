@@ -8,7 +8,7 @@ export const api = (function () {
     // question to decide whether the spirit deserves a slot at all.
 
     const { save, live, store, registry, act, buffs, clicks, catalog, transactions } = window.Alakazam
-    const { plan, income, BULKS, REFUND } = window.Alakazam.strategy.ruin
+    const { plan, income, BULKS, REFUND, DURATION_S } = window.Alakazam.strategy.ruin
     const { EFFECTS, TIERS } = window.Alakazam.data.gods
 
     const INTERVAL_MS = 500
@@ -23,6 +23,10 @@ export const api = (function () {
     // the pantheon has few swaps to spend, so what it is told moves slowly
     const ESTIMATE_MS = 5 * 60 * 1000
     const BONUS_WAIT_MS = 1500
+    // a second sale within the same ten seconds adds to the bonus without extending it
+    const WORTH_ADDING_S = 2
+    // the store sells for a moment, and a click by the player would sell as well
+    const HANDS_OFF_MS = 5000
     // a debt the bank cannot cover any more is left to the purchase module
     const OWED_MS = 60 * 1000
 
@@ -37,9 +41,31 @@ export const api = (function () {
     let estimate = [0, 0, 0]
     let estimatedAt = 0
     let fruitlessRevision = null
+    let playerInStoreAt = 0
+
+    for (const type of ['pointermove', 'pointerdown']) {
+        document.addEventListener(
+            type,
+            event => {
+                if (event.isTrusted && (event.target as HTMLElement)?.closest?.('#store'))
+                    playerInStoreAt = Date.now()
+            },
+            true
+        )
+    }
 
     function active() {
-        return buffs.active().some(b => b.effect?.key === 'devastation')
+        return buffs.active().find(b => b.effect?.key === 'devastation')
+    }
+
+    //* secondsFor
+    // how many seconds a sale made now would count for, or zero to leave it. Adding to
+    // a running bonus always pays a little, but it would keep the store busy without a
+    // pause, so that is kept for when a click is worth hundreds.
+    function secondsFor(running, buff) {
+        if (!running) return DURATION_S
+        const left = DURATION_S * (1 - running.progress)
+        return buff > 1 && left >= WORTH_ADDING_S ? left : 0
     }
 
     function hasAura(id) {
@@ -133,7 +159,7 @@ export const api = (function () {
         for (const [index, count] of before) sold += Math.max(0, count - countOf(index)) || 0
         if (sold === 0) return
         casts++
-        bonus = sold * each
+        bonus += sold * each
         await repay(lease)
         // the save can be a minute behind the temple, and without the spirit this is
         // nothing but a bad trade
@@ -152,6 +178,7 @@ export const api = (function () {
         const on = active()
         if (!on) bonus = 0
         const buff = clickBuff()
+        const seconds = secondsFor(on, buff)
         clicks.setMultiplier((1 + bonus) * buff, now)
         refreshEstimate(now)
         const each = PER_SALE[tier()] || 0
@@ -161,10 +188,11 @@ export const api = (function () {
         if (document.hidden || (phase && phase !== 'watching')) return
         const chosen =
             each > 0 &&
-            !on &&
+            seconds > 0 &&
+            now - playerInStoreAt > HANDS_OFF_MS &&
             store.moduleEnabled('autoclick') &&
             save.stats().revision !== fruitlessRevision
-                ? plan(view(each, clicks.plainClickCps() * buff))
+                ? plan({ ...view(each, clicks.plainClickCps() * buff), seconds })
                 : null
         if (owed.size === 0 && !chosen?.sell.length) return
 
