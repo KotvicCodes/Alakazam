@@ -108,7 +108,7 @@ function save(opts: Record<string, any> = {}) {
 
 //! Minigame sub-saves, in the formats their own source files write
 
-function garden({ unlocked = [0, 1], plot = [], soil = 0 }: Record<string, any> = {}) {
+function garden({ unlocked = [0, 1], plot = [], soil = 0, sacrificed = 0 }: Record<string, any> = {}) {
     const bits = new Array(34).fill('0')
     unlocked.forEach(i => (bits[i] = '1'))
     const flat = []
@@ -118,7 +118,7 @@ function garden({ unlocked = [0, 1], plot = [], soil = 0 }: Record<string, any> 
             flat.push(tile[0], tile[1])
         }
     }
-    return `1000:${soil}:0:0:5:9:1:0:0: ${bits.join('')} ${flat.join(':')}:`
+    return `1000:${soil}:0:0:5:9:1:${sacrificed}:0: ${bits.join('')} ${flat.join(':')}:`
 }
 
 function market({ goods = [], officeLevel = 4, brokers = 12 }: Record<string, any> = {}) {
