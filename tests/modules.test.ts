@@ -990,10 +990,9 @@ test('a module that keeps throwing is switched off and the rest keep running', a
             throw new Error('kaboom')
         }
     })
-    await sleep(400)
-    const stats = h.A.scheduler.stats()
-    assert.equal(stats.find(m => m.name === 'boom').disabled, true)
-    assert.ok(stats.find(m => m.name === 'shimmers').ran > 1)
+    // five failures and two healthy ticks, however long a busy machine takes
+    const module = name => h.A.scheduler.stats().find(m => m.name === name)
+    assert.ok(await waitFor(() => module('boom').disabled && module('shimmers').ran > 1))
     h.A.scheduler.stop()
 })
 
