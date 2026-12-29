@@ -96,3 +96,137 @@ test('magic that can never pay for Fate is still spent, whatever Fate would say'
         assert.deepEqual(clicks, [0], `cast ${cast}`)
     }
 })
+
+//! What the forecast stands on
+
+const HOUR = 3600 * 1000
+
+// a grimoire whose save is rewritten by hand, with the panel closed until opened
+async function oracle(saved: Record<string, any> = {}) {
+    const time = clock()
+    const live = {
+        season: '',
+        levels: { 7: 1 },
+        amounts: { 7: 100 },
+        minigames: { 7: fx.grimoire({ magic: 20, cast: 7 }) },
+        ...saved
+    }
+    const storage = fx.storage({ CookieClickerGame: fx.save({ now: time.now(), ...live }).raw })
+    const owned = Array.from({ length: 20 }, (_, i) => live.amounts[i] || 0)
+    const h = boot({ clock: time, localStorage: storage, game: { owned } })
+    await h.A.store.ready('grimoire-regression')
+    const { doc } = h.game
+    doc.getElementById('row7').classList.remove('onMinigame')
+    const info = new El('div', { id: 'grimoireInfo' })
+    const button = new El('div', { id: 'grimoireSpell1', class: 'ready' })
+    doc.body.append(info, button, new El('div', { id: 'grimoirePrice1', text: '10' }))
+    // what the forecast has to be for a seed with this count and season in it
+    const expected = (cast, season = '') =>
+        h.A.strategy.fate.forecast(
+            {
+                seed: 'abcde',
+                cast,
+                season,
+                shimmers: 0,
+                buildings: 100,
+                supremeIntellect: 0,
+                dragonflight: false,
+                adept: false,
+                inept: false
+            },
+            10
+        )
+    return {
+        h,
+        time,
+        info,
+        button,
+        expected,
+        forecast: () => h.A.grimoire.forecast(10),
+        open: () => doc.getElementById('row7').classList.add('onMinigame'),
+        rewrite: async (changes: Record<string, any> = {}, now = time.now()) => {
+            storage.setItem('CookieClickerGame', fx.save({ now, ...live, ...changes }).raw)
+            await h.A.registry.get('saveWatch').tick()
+        }
+    }
+}
+
+const same = (a, b, message?) => assert.equal(JSON.stringify(a), JSON.stringify(b), message)
+
+test('magic does not grow back over the time the game was closed', async () => {
+    const start = clock().now()
+    const g = await oracle({ lastDate: start - 24 * HOUR })
+    assert.ok(Math.abs(g.h.A.grimoire.state().magic - 20) < 0.1)
+    g.time.advance(60000)
+    assert.ok(g.h.A.grimoire.state().magic > 20.5, 'it still grows while the game runs')
+})
+
+test('loading an older save takes the spell count back with it', async () => {
+    const g = await oracle()
+    g.open()
+    g.info.innerText = 'Spells cast: 9 (total: 9)'
+    same(g.forecast(), g.expected(9))
+    // the older save is loaded, the panel redraws, and the count has gone down
+    g.time.advance(5000)
+    g.info.innerText = 'Spells cast: 3 (total: 3)'
+    same(g.forecast(), g.expected(3), 'an open panel is believed')
+    g.h.game.doc.getElementById('row7').classList.remove('onMinigame')
+    g.time.advance(5000)
+    await g.rewrite({ minigames: { 7: fx.grimoire({ cast: 2 }) } })
+    same(g.forecast(), g.expected(2), 'a newer save is believed over a closed panel')
+})
+
+test('a cast counts at once, before the panel or a save says so', async () => {
+    const g = await oracle({ minigames: { 7: fx.grimoire({ magic: 60, cast: 7 }) } })
+    g.open()
+    g.info.innerText = 'Spells cast: 7 (total: 7)'
+    const clicks = []
+    g.button.addEventListener('click', () => clicks.push(1))
+    // hold a production buff so that whatever comes next is worth casting into
+    g.h.A.buffs.guardStatus = () => ({ blocked: false })
+    g.h.A.strategy.fate.plan = () => 'fate'
+    await g.h.A.registry.get('grimoire').tick()
+    assert.equal(clicks.length, 1)
+    same(g.forecast(), g.expected(8), 'the panel has not been redrawn yet')
+    g.time.advance(3000)
+    same(g.forecast(), g.expected(7), 'a panel that never moves means the cast was refused')
+})
+
+test('a total too large to be printed in full is not guessed at', async () => {
+    const g = await oracle()
+    g.open()
+    g.info.innerText = 'Spells cast: 3 (total: 1.234 million)'
+    same(g.forecast(), [])
+    g.time.advance(5000)
+    g.info.innerText = 'Spells cast: 3 (total: 999,999)'
+    same(g.forecast(), g.expected(999999))
+})
+
+test('nothing is forecast while a cookie storm is dropping cookies', async () => {
+    const g = await oracle()
+    const { active } = g.h.A.buffs
+    g.h.A.buffs.active = () => [{ effect: g.h.A.data.effects.identify('Cookie storm') }]
+    same(g.forecast(), [])
+    g.h.A.buffs.active = active
+    same(g.forecast(), g.expected(7))
+})
+
+test('a season changed from its biscuit counts before a save has it', async () => {
+    const g = await oracle()
+    const { doc } = g.h.game
+    const biscuit = new El('div', { class: 'crate upgrade' })
+    biscuit.setAttribute('data-id', '184')
+    doc.getElementById('toggleUpgrades').append(biscuit)
+    assert.notEqual(JSON.stringify(g.expected(7)), JSON.stringify(g.expected(7, 'valentines')))
+    same(g.forecast(), g.expected(7))
+    biscuit.append(new El('div', { class: 'pieTimer' }))
+    same(g.forecast(), g.expected(7, 'valentines'))
+    await g.rewrite({ season: 'valentines' })
+    same(g.forecast(), g.expected(7, 'valentines'))
+    // it runs out: whether the calendar has a season of its own is not on screen
+    biscuit.children = []
+    same(g.forecast(), [])
+    g.time.advance(60000)
+    await g.rewrite()
+    same(g.forecast(), g.expected(7))
+})
