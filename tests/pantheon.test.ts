@@ -172,6 +172,30 @@ test('a layout barely better than the one slotted does not spend a swap', async 
     assert.equal(same.moving, false, 'and nothing in it is a moving target')
 })
 
+test('an old Godzamok bonus is left out of the clicks after selling is turned off', async () => {
+    const h = await settle(await ready(pantheonBoot({ swaps: 3 })))
+    const { clicks, store, pantheon } = h.A
+    // three times the clicks for the whole interval between two saves
+    const { savedAt, revision } = h.A.save.stats()
+    clicks.reset()
+    const scalars = { ...h.A.save.get().scalars, cookieClicks: 1000, handmadeCookies: 1e6 }
+    const saved = { ...h.A.save.get(), scalars }
+    let meta = { ...h.A.save.stats(), savedAt, revision: revision + 1 }
+    h.A.save.get = () => saved
+    h.A.save.stats = () => meta
+    clicks.setMultiplier(1, 3)
+    h.A.registry.get('clicks').tick()
+    clicks.record(600)
+    meta = { ...meta, savedAt: savedAt + 1000, revision: revision + 2 }
+    saved.scalars = { ...scalars, cookieClicks: 1600, handmadeCookies: 4e6 }
+    h.A.registry.get('clicks').tick()
+    assert.equal(clicks.clickCps(), 3e6)
+    store.setSetting('ruin', false)
+    const inputs = pantheon.scoringState()
+    assert.equal(inputs.clickCps, 1e6)
+    assert.ok(inputs.ruin.every(tier => tier.gross === 0 && tier.net === 0))
+})
+
 test('what the temple is wearing is scored the same way as what it could wear', async () => {
     const h = await settle(await ready(pantheonBoot({ slots: [MURIDAL, JEREMY, MOKALSIUM], swaps: 3 })))
     const s = h.A.pantheon.state()

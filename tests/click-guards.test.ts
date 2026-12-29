@@ -411,6 +411,30 @@ test('plain click income leaves out what multiplied the clicks', () => {
     assert.ok(Math.abs(clicks.plainClickCps() - 1000) < 1e-6)
 })
 
+test('what Godzamok added is taken out for as long as it is in the measurement', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    const near = (a, b) => assert.ok(Math.abs(a / b - 1) < 1e-9, `${a} is not ${b}`)
+    // a whole minute of three times the clicks, a third of it during a doubled buff
+    clicks.setMultiplier(2, 3)
+    clicks.record(200)
+    clicks.setMultiplier(1, 3)
+    clicks.record(400)
+    m.advance(60000)
+    m.write({ cookieClicks: 600, handmadeCookies: 480000 })
+    assert.equal(clicks.clickCps(), 8000)
+    near(clicks.unboostedClickCps(), 8000 / 3)
+    near(clicks.plainClickCps(), 2000)
+    // the spirit is let go, but the average still remembers it
+    clicks.setMultiplier(1)
+    clicks.record(600)
+    m.advance(60000)
+    m.write({ cookieClicks: 1200, handmadeCookies: 600000 })
+    near(clicks.clickCps(), 8000 * 0.6 + 2000 * 0.4)
+    near(clicks.unboostedClickCps(), (8000 / 3) * 0.6 + 2000 * 0.4)
+    near(clicks.plainClickCps(), 2000)
+})
+
 test('a multiplier nobody clicked through does not count', () => {
     const m = meter()
     const clicks = m.h.A.clicks
