@@ -3,13 +3,16 @@ const { test, expect, minigame, publish } = require('./fixtures.ts')
 const EDEN = 'In the garden of Eden (baby)'
 
 // a finished seed log on a full size plot
-async function finish(game, { eden = true, sacrificed = 0, soil = 4 }: Record<string, any> = {}) {
+async function finish(
+    game,
+    { eden = true, sacrificed = 0, soil = 4, level = 9 }: Record<string, any> = {}
+) {
     await minigame(game, 'Farm')
     await game.evaluate(
-        ({ eden, sacrificed, soil, name }) => {
+        ({ eden, sacrificed, soil, level, name }) => {
             const farm = Game.Objects.Farm
             farm.amount = 300
-            farm.level = 9
+            farm.level = level
             Game.lumps = 0
             Game.lumpsTotal = 1
             Game.cookies = 1e12
@@ -27,7 +30,7 @@ async function finish(game, { eden = true, sacrificed = 0, soil = 4 }: Record<st
             garden.buildPlot()
             Alakazam.store.setSetting('enabled', true)
         },
-        { eden, sacrificed, soil, name: EDEN }
+        { eden, sacrificed, soil, level, name: EDEN }
     )
     // a rebuilt panel shows every soil as locked until the game next draws it
     await game.waitForFunction(
@@ -101,4 +104,59 @@ test('a prompt of the player is never answered', async ({ game }: Record<string,
     })
     expect(open).toEqual({ on: 1, clicks: 0, owned: false })
     expect(await state(game)).toMatchObject({ seeds: 34, times: 0 })
+})
+
+test('a farm level the save has not caught up with still counts for the achievement', async ({
+    game
+}: Record<string, any>) => {
+    await finish(game, { eden: false, level: 8 })
+    await game.evaluate(() => {
+        Game.Objects.Farm.level = 9
+        Game.Objects.Farm.minigame.buildPlot()
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ times: 0, seeds: 34, planted: 30 })
+    await publish(game)
+    await game.evaluate(() => {
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 36, eden: 1, times: 0 })
+})
+
+for (const [buff, planted] of <[string, number][]>[
+    ['sugar blessing', 36],
+    ['frenzy', 0]
+]) {
+    test(`a ${buff} ${planted ? 'does not hold' : 'holds'} planting back`, async ({
+        game
+    }: Record<string, any>) => {
+        await finish(game, { sacrificed: 1 })
+        const named = await game.evaluate(async buff => {
+            Game.gainBuff(buff, 3600, 7)
+            await Alakazam.registry.get('buffs').tick()
+            return Alakazam.buffs.active().map(b => b.effect?.key)
+        }, buff)
+        expect(named).toEqual([buff])
+        await tick(game)
+        expect(await state(game)).toMatchObject({ planted })
+    })
+}
+
+test('wheat about to die is all harvested in one pass', async ({ game }: Record<string, any>) => {
+    await finish(game, { sacrificed: 1 })
+    const before = await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        for (const tile of garden.plot.flat()) {
+            tile[0] = 1
+            tile[1] = 99
+        }
+        garden.buildPlot()
+        return garden.harvests
+    })
+    await publish(game)
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 0 })
+    expect(await game.evaluate(() => Game.Objects.Farm.minigame.harvests)).toBe(before + 36)
 })

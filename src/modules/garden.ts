@@ -379,12 +379,25 @@ export const api = (function () {
     // A log finished a second time is kept, and the plot grows wheat: a tile of it on
     // clay bakes about 1.75 minutes of production over its life and costs one.
 
+    //* openTiles
+    // The plot grows the moment the farm levels, and the save hears of it later. A
+    // garden given up in between would lose the full plot it was about to have.
+    function openTiles() {
+        let count = 0
+        for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+                if (tileEl(x, y)?.style.display === 'block') count++
+            }
+        }
+        return count
+    }
+
     //* edenLeft
-    function edenLeft(s) {
+    function edenLeft() {
         const { achievements } = save.get()
         return (
             save.trusted() &&
-            s.plotTiles === SIZE * SIZE &&
+            openTiles() === SIZE * SIZE &&
             Array.isArray(achievements) &&
             achievements.length > EDEN &&
             !achievements[EDEN]
@@ -412,24 +425,26 @@ export const api = (function () {
     }
 
     //* fillPlot
-    // seeds are priced on the production showing, so not while a buff inflates it
+    // seeds are priced on the production showing, so not while a buff inflates it. A
+    // buff nobody has named yet might, and is named within a second or so.
     function fillPlot(s) {
-        if (live.readBuffs().length > 0) return false
+        if (buffs.active().some(b => !b.effect || b.effect.production)) return false
         return s.empty.filter(tile => plantAt(FARM_CROP, tile)).length > 0
     }
 
     function finished(s) {
-        // a crop about to die still counts as a harvest if it is taken first
-        for (const tile of s.occupied) {
-            if (tile.plant?.key === FARM_CROP && isDying(tile) && harvest(tile, 'is about to die'))
-                return true
-        }
-        if (edenLeft(s)) return fillPlot(s)
+        // a crop about to die still counts as a harvest if it is taken first. They were
+        // planted together and go together, so all of them now or most of them never.
+        const taken = s.occupied.filter(
+            tile => tile.plant?.key === FARM_CROP && isDying(tile) && harvest(tile, 'is about to die')
+        )
+        if (taken.length > 0) return true
+        if (edenLeft()) return fillPlot(s)
         return s.sacrificed ? fillPlot(s) : sacrifice()
     }
 
     function finishedGoal(s) {
-        if (edenLeft(s)) return 'filling the whole plot'
+        if (edenLeft()) return 'filling the whole plot'
         return s.sacrificed ? 'growing wheat' : 'sacrificing the garden'
     }
 
