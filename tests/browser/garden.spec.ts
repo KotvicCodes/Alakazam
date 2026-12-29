@@ -75,7 +75,8 @@ test('the full plot is planted for its achievement before the sacrifice', async 
 }: Record<string, any>) => {
     await finish(game, { eden: false })
     await tick(game)
-    expect(await state(game)).toMatchObject({ planted: 36, eden: 1, times: 0, seeds: 34 })
+    // the game gives the achievement when it next draws the plot
+    await expect.poll(() => state(game)).toMatchObject({ planted: 36, eden: 1, times: 0, seeds: 34 })
     await publish(game)
     await game.evaluate(() => {
         const now = Date.now
@@ -122,7 +123,7 @@ test('a farm level the save has not caught up with still counts for the achievem
         Date.now = () => now() + 60000
     })
     await tick(game)
-    expect(await state(game)).toMatchObject({ planted: 36, eden: 1, times: 0 })
+    await expect.poll(() => state(game)).toMatchObject({ planted: 36, eden: 1, times: 0 })
 })
 
 for (const [buff, planted] of <[string, number][]>[
