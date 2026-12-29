@@ -15,6 +15,10 @@ async function late(game, setup = '') {
         Alakazam.store.setSetting('enabled', true)
     }, setup)
     await publish(game)
+    // a rebuilt switch shows as out of reach until the game next draws the store
+    await game.waitForFunction(() =>
+        document.querySelector('#toggleUpgrades .crate.upgrade.enabled, #toggleUpgrades .pieTimer')
+    )
 }
 
 const tick = game => game.evaluate(() => Alakazam.registry.get('seasons').tick())
