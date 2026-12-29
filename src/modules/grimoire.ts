@@ -80,7 +80,8 @@ export const api = (function () {
     // of it as when it was written
     const LOADED_AT = Date.now()
     // spells ever cast and when that was known, for as long as no save is newer
-    let counted: { total: number; at: number } | null = null
+    // `outdated` is what the panel said before a cast nobody here made
+    let counted: { total: number; at: number; outdated?: number } | null = null
     // the panel rounds from here on ("1.234 million"), and a seed needs every digit
     const EXACT_BELOW = 1e6
     const REDRAW_MS = 1000
@@ -93,8 +94,11 @@ export const api = (function () {
         185: 'fools',
         209: 'easter'
     }
-    // when the player last did something the save has yet to hear of
-    const touched = { save: -Infinity, season: -Infinity }
+    // when the player last did something the save has yet to hear of, and the biscuit that
+    // was running at the time
+    const touched = { save: -Infinity, season: -Infinity, running: '' }
+    // a file is chosen first and read after, and nothing says when that is done
+    const LOAD_MS = 60000
     let casting = false
     // the save revision a prediction last failed at; see cast
     let misreadAt = null
@@ -214,9 +218,14 @@ export const api = (function () {
     function watchPlayer(event) {
         const target = event.target as HTMLElement
         const now = Date.now()
-        if (target?.closest?.('[id^="grimoireSpell"]') && !casting) counted = { total: NaN, at: now }
+        const spell = target?.closest?.('[id^="grimoireSpell"]')
+        // whether there was magic for it is drawn late as well, so any click will do
+        if (spell && !casting) counted = { total: NaN, at: now, outdated: shownTotal() }
         const biscuit = target?.closest?.('#toggleUpgrades .crate.upgrade')
-        if (biscuit && SEASON_SWITCHES[biscuit.getAttribute('data-id')]) touched.season = now
+        if (biscuit && SEASON_SWITCHES[biscuit.getAttribute('data-id')]) {
+            touched.season = now
+            touched.running = runningBiscuit()
+        }
         // a save is loaded from a file, or pasted into a prompt. The prompt that exports
         // one looks the same, and mistaking it costs a minute without a forecast.
         const pasted = target?.closest?.('#promptOption0') && document.getElementById('textareaPrompt')
@@ -229,18 +238,27 @@ export const api = (function () {
         return !(save.stats().savedAt > at)
     }
 
+    //* shownTotal
+    // "Spells cast: 3 (total: 1,234)", in whichever language, as it was last drawn
+    function shownTotal() {
+        const label = /\(([^)]*)\)/.exec(document.getElementById('grimoireInfo')?.innerText || '')
+        return label ? firstNumberIn(label[1]) : NaN
+    }
+
     //* castTotal
     // how many spells this save has ever cast, which is the half of the seed that
     // moves. The newest reading wins and not the largest, because loading an older
     // save takes the count back. Null when nothing readable has it.
     function castTotal() {
         const now = Date.now()
-        const info = panelOpen() && document.getElementById('grimoireInfo')
-        // "Spells cast: 3 (total: 1,234)", in whichever language
-        const label = /\(([^)]*)\)/.exec((info && info.innerText) || '')
-        const shown = label ? firstNumberIn(label[1]) : NaN
-        // a cast takes a moment to be drawn
-        const undrawn = counted && !(shown >= counted.total) && now - counted.at < REDRAW_MS
+        const shown = panelOpen() ? shownTotal() : NaN
+        // a cast takes a moment to be drawn, and one made by hand is drawn once the
+        // figure moves, which a hidden tab can put off
+        const undrawn =
+            counted &&
+            (Number.isNaN(counted.total)
+                ? shown === counted.outdated
+                : shown < counted.total && now - counted.at < REDRAW_MS)
         if (Number.isFinite(shown) && shown >= 0 && !undrawn) counted = { total: shown, at: now }
         else if (counted && save.stats().savedAt > counted.at) counted = null
 
@@ -249,20 +267,28 @@ export const api = (function () {
         return total >= 0 && total < EXACT_BELOW ? total : null
     }
 
+    //* runningBiscuit
+    // the season of the biscuit with a timer on it, if there is one
+    function runningBiscuit() {
+        const crate = Array.from(
+            document.querySelectorAll<HTMLElement>('#toggleUpgrades .crate.upgrade')
+        ).find(c => SEASON_SWITCHES[c.getAttribute('data-id')] && c.querySelector('.pieTimer'))
+        return crate ? SEASON_SWITCHES[crate.getAttribute('data-id')] : ''
+    }
+
     //* currentSeason
     // A season started from its biscuit shows a timer on it at once, a minute before
     // the save knows. Null when one was running and is not any more: what follows it
     // is up to the calendar.
     function currentSeason() {
         const { revision } = save.stats()
-        const crate = Array.from(
-            document.querySelectorAll<HTMLElement>('#toggleUpgrades .crate.upgrade')
-        ).find(c => SEASON_SWITCHES[c.getAttribute('data-id')] && c.querySelector('.pieTimer'))
-        const running = crate ? SEASON_SWITCHES[crate.getAttribute('data-id')] : ''
+        const running = runningBiscuit()
         if (seasonSeen.revision !== revision) seasonSeen = { revision, running }
+        // the timer from before a switch stays until the store is redrawn, and with Eternal
+        // seasons there is none to see
+        if (touched.season > -Infinity && unsaved(touched.season))
+            return running && running !== touched.running ? running : null
         if (running) return running
-        // with Eternal seasons there is no timer to see
-        if (touched.season > -Infinity && unsaved(touched.season)) return null
         return seasonSeen.running ? null : save.get().scalars.season
     }
 
@@ -275,7 +301,7 @@ export const api = (function () {
         const cast = castTotal()
         if (!save.trusted() || cast === null || !s.run || !s.run.seed) return null
         if (misreadAt !== null && misreadAt === save.stats().revision) return null
-        if (touched.save > -Infinity && unsaved(touched.save)) return null
+        if (touched.save > -Infinity && unsaved(touched.save + LOAD_MS)) return null
         const season = currentSeason()
         const effects = buffs.active().map(b => b.effect && b.effect.key)
         // its drops look like golden cookies and do not count, so what does is unknown. A
