@@ -23,18 +23,31 @@ export const api = (function () {
 
     //* the multiplier
     // Click frenzy, Dragonflight and Godzamok multiply every click while they run, and
-    // the saved totals only know the sum. So what they multiplied by is averaged over
-    // the same saves with the same weights, and dividing one by the other leaves what
-    // clicks earn on their own.
+    // the saved totals only know the sum. So the clicks are counted here too, once as
+    // they are and once multiplied, and averaged over the same saves with the same
+    // weights. Dividing one by the other leaves what clicks earn on their own. It has
+    // to be clicks and not time: a bonus nobody clicked through multiplied nothing.
     let multiplier = 1
-    let multiplierSince = null
-    let multiplierSum = 0
-    let multiplierMs = 0
-    let meanMultiplier = 1
+    let unsettled = 0
+    let counted = 0
+    let multiplied = 0
+    let countedRate = 0
+    let multipliedRate = 0
 
     function record(count) {
-        if (Number.isFinite(count) && count > 0) dispatched += count
+        if (!Number.isFinite(count) || count <= 0) return
+        dispatched += count
+        unsettled += count
     }
+
+    // the player's own clicks are in the saved totals as well
+    document.addEventListener(
+        'click',
+        event => {
+            if (event.isTrusted && (event.target as HTMLElement)?.closest?.('#bigCookie')) unsettled++
+        },
+        true
+    )
 
     function reset(why, estimate = true) {
         income = 0
@@ -48,30 +61,21 @@ export const api = (function () {
         lastDispatchAt = null
         reason = why
         allowEstimate = estimate
-        meanMultiplier = 1
-        multiplierSum = multiplierMs = 0
+        unsettled = counted = multiplied = 0
+        countedRate = multipliedRate = 0
     }
 
     //* setMultiplier
     // what clicks are multiplied by from this moment on
-    function setMultiplier(value, now = Date.now()) {
-        settleMultiplier(now)
+    function setMultiplier(value) {
+        settleMultiplier()
         multiplier = Number.isFinite(value) && value > 0 ? value : 1
     }
 
-    function settleMultiplier(now) {
-        const ms = multiplierSince === null ? 0 : Math.max(0, now - multiplierSince)
-        multiplierSum += multiplier * ms
-        multiplierMs += ms
-        multiplierSince = now
-    }
-
-    // the mean since the last save, and a fresh start for the next one
-    function takeMultiplier(now) {
-        settleMultiplier(now)
-        const mean = multiplierMs > 0 ? multiplierSum / multiplierMs : multiplier
-        multiplierSum = multiplierMs = 0
-        return mean
+    function settleMultiplier() {
+        counted += unsettled
+        multiplied += unsettled * multiplier
+        unsettled = 0
     }
 
     function blend(current, sample) {
@@ -126,7 +130,6 @@ export const api = (function () {
             savedAt <= baseline.savedAt
         ) {
             reset('Waiting for two saves in this run.')
-            takeMultiplier(now)
             baseline = next
             return
         }
@@ -139,8 +142,14 @@ export const api = (function () {
             return
         }
         const first = samples === 0
-        const mean = takeMultiplier(now)
-        meanMultiplier = first || gainedCookies === 0 ? mean : blend(meanMultiplier, mean)
+        settleMultiplier()
+        const fresh = first || gainedCookies === 0
+        // clicks that were saved but not seen here say nothing about the multiplier
+        if (fresh || counted > 0) {
+            countedRate = fresh ? counted / seconds : blend(countedRate, counted / seconds)
+            multipliedRate = fresh ? multiplied / seconds : blend(multipliedRate, multiplied / seconds)
+        }
+        counted = multiplied = 0
         // A newly saved zero interval proves inactivity. Clear the old combo
         // immediately; zero is a measured value and must not select a fallback.
         income =
@@ -177,7 +186,7 @@ export const api = (function () {
     //* plainClickCps
     // the same without anything that multiplied it
     function plainClickCps() {
-        return income / meanMultiplier
+        return multipliedRate > 0 ? (income * countedRate) / multipliedRate : income
     }
 
     function estimatedRate() {

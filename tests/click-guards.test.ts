@@ -395,17 +395,33 @@ test('plain click income leaves out what multiplied the clicks', () => {
     const clicks = m.h.A.clicks
     // half of the minute at five times the usual income, so three times on average
     clicks.setMultiplier(5)
+    clicks.record(300)
     m.advance(30000)
     clicks.setMultiplier(1)
+    clicks.record(300)
     m.advance(30000)
     m.write({ cookieClicks: 600, handmadeCookies: 180000 })
     assert.equal(clicks.clickCps(), 3000)
     assert.equal(clicks.plainClickCps(), 1000)
     // the averages move together, so the answer stays put
+    clicks.record(600)
     m.advance(60000)
     m.write({ cookieClicks: 1200, handmadeCookies: 240000 })
     assert.ok(clicks.clickCps() < 3000)
     assert.ok(Math.abs(clicks.plainClickCps() - 1000) < 1e-6)
+})
+
+test('a multiplier nobody clicked through does not count', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    clicks.setMultiplier(777)
+    m.advance(13000)
+    clicks.setMultiplier(1)
+    clicks.record(470)
+    m.advance(47000)
+    m.write({ cookieClicks: 470, handmadeCookies: 70500 })
+    assert.equal(clicks.clickCps(), 1175)
+    assert.equal(clicks.plainClickCps(), 1175)
 })
 
 test('lifecycle reset hook clears estimates before the next measurement tick', () => {
