@@ -27,7 +27,7 @@ export const api = (function () {
     //
     // That last step is also the game's "Debt evasion" achievement.
 
-    const { save, store, registry, catalog, buffs, live } = window.Alakazam
+    const { save, store, registry, catalog, buffs, live, wrinklers } = window.Alakazam
     const { worthAscending, cookiesFor } = window.Alakazam.strategy.ascend
     const { priority, COST, PERMANENT_PICKS, SLOT_NAMES, KITTEN, permanentRank, normalise } =
         window.Alakazam.data.heavenly
@@ -585,9 +585,7 @@ export const api = (function () {
 
     //* hoardAtRisk
     // Wrinklers hold cookies that are returned when they are popped and lost when
-    // the run ends. Alakazam cannot pop them, because they are drawn onto a canvas
-    // rather than built as elements: see docs/ROADMAP.md item 1. Until that is
-    // solved the only honest thing to do is say what is about to be lost.
+    // the run ends, so the set is popped first and this says what is left of it.
     function hoardAtRisk() {
         const w = window.Alakazam.wrinklers ? window.Alakazam.wrinklers.state() : null
         return w && w.active > 0 ? w.hoard : 0
@@ -598,6 +596,9 @@ export const api = (function () {
     let decision = null
     let decisionNumber = 0
     const HOARD_RETRY_MS = 30000
+    const POP_ATTEMPTS = 3
+    // the share of a run's cookies not worth holding an ascension for
+    const CRUMBS = 0.001
     let hoardCheck = null
     store.subscribe(settings => {
         if (settings.enabled === false || settings.ascend === false) decision = null
@@ -607,7 +608,13 @@ export const api = (function () {
         const who = window.Alakazam.identity.current()
         if (!who.known) return null
         if (!decision || decision.runId !== who.runId) {
-            decision = { id: `${who.runId}:${++decisionNumber}`, runId: who.runId, discarded: false }
+            decision = {
+                id: `${who.runId}:${++decisionNumber}`,
+                runId: who.runId,
+                discarded: false,
+                at: Date.now(),
+                pops: 0
+            }
         }
         return decision
     }
@@ -616,6 +623,15 @@ export const api = (function () {
         const current = decisionForRun()
         if (!current || current.id !== id || !window.__alakazam.ascend?.hoardBlocked) return false
         current.discarded = true
+        return true
+    }
+
+    //* popHoard
+    // have the wrinkler module collect them, a few times at most: a set that will
+    // not go away is the player's to deal with, as it was before it could be popped
+    function popHoard(current) {
+        if (current.pops >= POP_ATTEMPTS || !wrinklers.requestCollect()) return false
+        current.pops++
         return true
     }
 
@@ -629,7 +645,9 @@ export const api = (function () {
             !current.discarded &&
             !confirming &&
             hoardCheck?.decisionId === current.id &&
-            Date.now() < hoardCheck.retryAt
+            Date.now() < hoardCheck.retryAt &&
+            // popping them is a reason to look again straight away
+            wrinklers.collectedAt() <= hoardCheck.at
         ) {
             Object.assign(window.__alakazam.ascend, hoardCheck.status)
             return false
@@ -641,18 +659,32 @@ export const api = (function () {
         // Consent waives only the hoard restriction. liveHoard still verifies
         // the exported family/run against the current decision: a file import
         // can replace the live game while its localStorage autosave stays old.
-        const safe = evidence && (evidence.hoard === 0 || current.discarded)
+        const safe =
+            evidence &&
+            (evidence.hoard === 0 ||
+                current.discarded ||
+                // one that latched on since the set was popped holds next to nothing,
+                // and waiting for a moment with none at all could take forever
+                (wrinklers.collectedAt() > current.at && evidence.hoard < evidence.earned * CRUMBS))
         if (safe) hoardCheck = null
         if (!safe) {
+            const popping = !!evidence && evidence.active > 0 && popHoard(current)
             const status = {
                 hoardBlocked: true,
                 decisionId: current.id,
-                blocked: evidence
-                    ? 'Collect the wrinkler hoard or explicitly discard it for this ascent.'
-                    : 'Waiting to verify the live wrinkler hoard. Clear other prompts and retry.',
+                blocked: popping
+                    ? 'Popping the wrinklers before this ascent.'
+                    : evidence
+                      ? 'Collect the wrinkler hoard or explicitly discard it for this ascent.'
+                      : 'Waiting to verify the live wrinkler hoard. Clear other prompts and retry.',
                 wrinklerHoard: evidence ? evidence.hoard : hoardAtRisk()
             }
-            hoardCheck = { decisionId: current.id, retryAt: Date.now() + HOARD_RETRY_MS, status }
+            hoardCheck = {
+                decisionId: current.id,
+                at: Date.now(),
+                retryAt: Date.now() + HOARD_RETRY_MS,
+                status
+            }
             Object.assign(window.__alakazam.ascend, status)
         }
         return !!safe
@@ -875,8 +907,6 @@ export const api = (function () {
             bought: bought.slice(),
             loans: taken.slice(),
             loanWindow: Number.isFinite(window_) ? Math.round(window_) : null,
-            // popping is not built yet, so this is the honest half: say what is
-            // about to be thrown away rather than quietly throwing it away
             wrinklerHoard: hoardAtRisk()
         }
 

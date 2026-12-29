@@ -55,8 +55,6 @@ production permissions remain in `manifest.json`. See [Testing](docs/TESTING.md)
 for individual commands, fixtures, coverage limits, and regression ownership.
 
 ## Todo
-- Pop wrinklers automatically (they are drawn on a canvas, so this needs hit-testing).
-  Auto-ascension waits for collection or an explicit discard for that ascent.
 - Golden cookie combos, which are the largest single source of cookies in the game
 - Cookie-dunker, which needs the cookie to physically reach the milk
 
@@ -127,10 +125,10 @@ The save lags: the game writes it on autosave, up to 60 seconds behind. So it is
 used only for slow, structural state. Anything Alakazam spends cookies on is read
 live from the DOM. Before loans or ascent, the planner reads a newly generated
 Export Save through the game UI to verify the live wrinkler hoard. A valuable
-hoard visibly defers automation until collected or explicitly discarded for the
-current decision; discard consent is never saved across reloads. Blocked checks
-retry after 30 seconds, so collecting a hoard can take up to that long to be
-noticed. Confirmation still requires a fresh export unless explicitly discarded.
+hoard is popped first, and visibly defers automation until collected or explicitly
+discarded for the current decision; discard consent is never saved across reloads.
+Blocked checks retry after 30 seconds, or as soon as the wrinklers have been popped,
+so a hoard collected by hand can take up to that long to be noticed. Confirmation still requires a fresh export unless explicitly discarded.
 After a reload, unproven reset verification also retries after 30 seconds;
 receiving the completed run's save clears that wait immediately.
 
@@ -197,6 +195,8 @@ registers itself, so adding one is a file and a manifest line.
 - `src/act/ascend.js` — the ascension screen. Confirms a prompt only when the
   prompt names itself in the DOM, because every confirmation in the game, up to
   and including "Really wipe save", is the same `#promptOption0`.
+- `src/act/wrinklers.js`: finds wrinklers on the background canvas by position and
+  colour, and clicks one only once the game shows its hand cursor over it.
 - `src/act/loans.js` — the bank's three loan slots, which nothing outside the
   pre-ascension sequence may touch.
 
@@ -273,6 +273,9 @@ chains pay out of the bank link by link.
   wood chips to triple mutation chances while hunting. Crops that pay cookies
   are capped by the bank, so ripe ones wait for a bank that covers them, or for
   their last tick.
+- **Wrinklers**: lets a full set feed, then pops it once it holds enough to be worth
+  the empty slots, and always before an ascension. Shiny ones return three times as
+  much and are kept until the run ends. Also earns Wrinkler poker.
 - **Grimoire** — models magic capacity and regeneration from the game's own
   formulas, and casts Force the Hand of Fate knowing what it will conjure. The game
   seeds every cast with the run's seed and the number of spells ever cast, both of
@@ -366,8 +369,8 @@ See [the verification record](docs/click-guards-verification.md) for the pinned-
 trial, test coverage, and save-lifecycle contract.
 
 ## Future Improvements
-See [docs/ROADMAP.md](docs/ROADMAP.md) for remaining work, including wrinkler
-popping, golden cookie combos, seasons, challenge modes, and the stock market tick
+See [docs/ROADMAP.md](docs/ROADMAP.md) for remaining work, including
+golden cookie combos, seasons, challenge modes, and the stock market tick
 oracle. Dragon automation, gift redemption, and permanent-slot reassignment are
 already implemented; the roadmap records their history.
 

@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Alakazam",
-    "version": "1.4.3",
+    "version": "1.4.4",
     "description": "Analyzes and optimizes Cookie Clicker strategy",
     "permissions": ["activeTab", "storage", "webNavigation"],
     "host_permissions": ["https://orteil.dashnet.org/*"],
@@ -40,6 +40,7 @@
                 "src/act/dragon.js",
                 "src/act/ascend.js",
                 "src/act/loans.js",
+                "src/act/wrinklers.js",
                 "src/measure/live.js",
                 "src/measure/catalog.js",
                 "src/measure/buffs.js",
