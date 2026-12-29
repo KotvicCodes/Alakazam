@@ -27,12 +27,17 @@ export const api = (function () {
     // they are and once multiplied, and averaged over the same saves with the same
     // weights. Dividing one by the other leaves what clicks earn on their own. It has
     // to be clicks and not time: a bonus nobody clicked through multiplied nothing.
+    // `boost` is the part of the multiplier that Godzamok is responsible for, and
+    // `unboosted` the clicks multiplied by all the rest.
     let multiplier = 1
+    let boost = 1
     let unsettled = 0
     let counted = 0
     let multiplied = 0
+    let unboosted = 0
     let countedRate = 0
     let multipliedRate = 0
+    let unboostedRate = 0
 
     function record(count) {
         if (!Number.isFinite(count) || count <= 0) return
@@ -61,20 +66,23 @@ export const api = (function () {
         lastDispatchAt = null
         reason = why
         allowEstimate = estimate
-        unsettled = counted = multiplied = 0
-        countedRate = multipliedRate = 0
+        unsettled = counted = multiplied = unboosted = 0
+        countedRate = multipliedRate = unboostedRate = 0
     }
 
     //* setMultiplier
-    // what clicks are multiplied by from this moment on
-    function setMultiplier(value) {
+    // what clicks are multiplied by from this moment on, by Godzamok and by the rest
+    function setMultiplier(others, ruin = 1) {
         settleMultiplier()
-        multiplier = Number.isFinite(value) && value > 0 ? value : 1
+        const valid = value => (Number.isFinite(value) && value > 0 ? value : 1)
+        boost = valid(ruin)
+        multiplier = valid(others) * boost
     }
 
     function settleMultiplier() {
         counted += unsettled
         multiplied += unsettled * multiplier
+        unboosted += (unsettled * multiplier) / boost
         unsettled = 0
     }
 
@@ -146,10 +154,12 @@ export const api = (function () {
         const fresh = first || gainedCookies === 0
         // clicks that were saved but not seen here say nothing about the multiplier
         if (fresh || counted > 0) {
-            countedRate = fresh ? counted / seconds : blend(countedRate, counted / seconds)
-            multipliedRate = fresh ? multiplied / seconds : blend(multipliedRate, multiplied / seconds)
+            const average = (rate, sum) => (fresh ? sum / seconds : blend(rate, sum / seconds))
+            countedRate = average(countedRate, counted)
+            multipliedRate = average(multipliedRate, multiplied)
+            unboostedRate = average(unboostedRate, unboosted)
         }
-        counted = multiplied = 0
+        counted = multiplied = unboosted = 0
         // A newly saved zero interval proves inactivity. Clear the old combo
         // immediately; zero is a measured value and must not select a fallback.
         income =
@@ -187,6 +197,13 @@ export const api = (function () {
     // the same without anything that multiplied it
     function plainClickCps() {
         return multipliedRate > 0 ? (income * countedRate) / multipliedRate : income
+    }
+
+    //* unboostedClickCps
+    // the same without what Godzamok added, but with the click buffs of the game. It is
+    // read off the measurement, so it holds for as long as an old bonus is still in there
+    function unboostedClickCps() {
+        return multipliedRate > 0 ? (income * unboostedRate) / multipliedRate : income
     }
 
     function estimatedRate() {
@@ -240,6 +257,7 @@ export const api = (function () {
         setMultiplier,
         clickCps,
         plainClickCps,
+        unboostedClickCps,
         clicksPerSecond,
         cookiesPerClick,
         effectiveCps,

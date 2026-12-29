@@ -61,13 +61,6 @@ test('sells the cheap buildings for the bonus and buys all of them back', async 
     // a hundred mines and eighty factories, at one percent each. The You are not cheap
     expect(after.mult).toBeCloseTo(1 + after.bonus, 6)
     expect(after.bonus).toBeCloseTo(1.8, 6)
-    // clicks are measured before the sales are paid for, so that is what they brought in
-    const { earning, tier } = await game.evaluate(() => ({
-        earning: Alakazam.ruin.earning(),
-        tier: Alakazam.ruin.earningsByTier()[0]
-    }))
-    expect(earning).toBe(tier.gross)
-    expect(tier.gross).toBeGreaterThan(tier.net)
     // the bonus is running, so there is nothing to do
     await tick(game)
     expect((await state(game)).mult).toBeCloseTo(after.mult, 6)
@@ -124,6 +117,48 @@ test('a debt waits until the player is done with the store', async ({ game }: Re
     expect((await state(game)).mines).toBe(137)
 })
 
+test('a pointer that enters the store during a sale holds the purchase back', async ({
+    game
+}: Record<string, any>) => {
+    await late(game)
+    await game.evaluate(() => {
+        const mine = Game.Objects.Mine
+        const sell = mine.sell
+        window.saleReached = new Promise<void>(resolve => {
+            mine.sell = function (...args) {
+                sell.apply(this, args)
+                mine.sell = sell
+                resolve()
+            }
+        })
+        // the sale goes on for as long as it takes the pointer to get there
+        const { store } = Alakazam.act
+        const trade = store.trade
+        store.trade = async (...args) => {
+            await trade(...args)
+            store.trade = trade
+            await window.pointerMoved
+        }
+        window.pointerMoved = new Promise(resolve => {
+            window.releaseSale = resolve
+        })
+        window.pendingSale = Alakazam.registry.get('ruin').tick()
+    })
+    await game.evaluate(() => window.saleReached)
+    await game.hover('#product3')
+    await game.evaluate(async () => {
+        window.releaseSale()
+        await window.pendingSale
+    })
+    expect(await state(game)).toMatchObject({ mines: 37, bonus: expect.closeTo(1.8, 6) })
+    await game.evaluate(async () => {
+        const now = Date.now
+        Date.now = () => now() + 6000
+        await Alakazam.registry.get('ruin').tick()
+    })
+    expect(await state(game)).toMatchObject({ mines: 137, factories: 85, mode: 1, bulk: 1 })
+})
+
 test('a sale is decided on the prices of the moment', async ({ game }: Record<string, any>) => {
     await late(game)
     const sold = await game.evaluate(async () => {
@@ -161,9 +196,9 @@ test('a bonus that is running is still measured after selling is turned off', as
         const seen = []
         const { clicks, registry, store } = Alakazam
         const set = clicks.setMultiplier
-        clicks.setMultiplier = value => {
-            seen.push(value)
-            set(value)
+        clicks.setMultiplier = (others, ruin) => {
+            seen.push(others * ruin)
+            set(others, ruin)
         }
         store.setSetting('ruin', false)
         const watch = registry.get('clickBonus')

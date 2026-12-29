@@ -136,12 +136,6 @@ export const api = (function () {
         return store.moduleEnabled('ruin') ? estimate.slice() : nothing()
     }
 
-    // the part of the measured click income that is already coming from here. The sales
-    // are paid for from the bank, so what they cost was never in that measurement.
-    function earning() {
-        return casts > 0 && tier() !== -1 ? earningsByTier()[tier()].gross : 0
-    }
-
     function countOf(index) {
         return live.readProducts().find(p => p.index === index)?.owned
     }
@@ -178,7 +172,8 @@ export const api = (function () {
         if (sold === 0) return
         casts++
         bonus += sold * chosen.each
-        await repay(lease)
+        // they may have come into the store since. Then the next tick buys them back
+        if (!playerInStore()) await repay(lease)
         // the save can be a minute behind the temple, and without the spirit this is
         // nothing but a bad trade
         if (!(await transactions.until(lease, active, BONUS_WAIT_MS)) && lease.valid()) {
@@ -194,7 +189,7 @@ export const api = (function () {
         // a sale knows its own bonus before the page shows it
         if (trading) return
         if (!active()) bonus = 0
-        clicks.setMultiplier((1 + bonus) * clickBuff())
+        clicks.setMultiplier(clickBuff(), 1 + bonus)
         window.__alakazam.ruin = { slotted: tier() !== -1, bonus, sold, casts }
     }
 
@@ -257,6 +252,6 @@ export const api = (function () {
     registry.register({ name: 'ruin', interval: INTERVAL_MS, reset, tick })
     registry.register({ name: 'clickBonus', interval: INTERVAL_MS, always: true, tick: observe })
 
-    return { earningsByTier, earning }
+    return { earningsByTier }
 })()
 window.Alakazam.ruin = api

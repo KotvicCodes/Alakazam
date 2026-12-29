@@ -60,7 +60,7 @@ export const api = (function () {
             ...income.shares(),
             cps: measured.cps,
             // without what Godzamok already adds, since that depends on the layout
-            clickCps: Math.max(clicks.plainClickCps(), measured.clickCps - ruin.earning()),
+            clickCps: clicks.unboostedClickCps(),
             ruin: ruin.earningsByTier(),
             goldenCps: measured.goldenCps,
             buffBonusCps: Math.max(0, measured.cps - measured.baseCps),
