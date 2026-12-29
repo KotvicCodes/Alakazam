@@ -168,7 +168,23 @@ test('wrinklers the save has not heard of are counted', async ({ game }: Record<
         await settled()
         expect(await error()).toBeLessThan(0.02)
     }
-    // what a buff changes is not mistaken for another one
+    // buildings that were sold and bought back are not mistaken for one
+    const cursors = amount =>
+        game.evaluate(amount => {
+            const { Cursor } = Game.Objects
+            if (amount < 0) Cursor.sell(-amount)
+            else Cursor.getFree(amount)
+            Game.CalculateGains()
+        }, amount)
+    await cursors(-90)
+    await game.waitForFunction(() => Alakazam.live.readProducts()[0].owned === 110)
+    await settled()
+    expect(await error()).toBeLessThan(0.02)
+    await cursors(90)
+    await game.waitForFunction(() => Alakazam.live.readProducts()[0].owned === 200)
+    await settled()
+    expect(await error()).toBeLessThan(0.02)
+    // what a buff changes is not mistaken for a wrinkler either
     for (const change of [
         () => void Game.gainBuff('frenzy', 77, 7),
         () => Game.killBuff('Frenzy'),
