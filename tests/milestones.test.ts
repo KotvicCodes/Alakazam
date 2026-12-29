@@ -46,8 +46,9 @@ test('a tier is priced with the buildings and the upgrade it takes to get there'
     })
     const [tier] = goals
     assert.deepEqual({ ...tier.needs }, { 2: 25 })
-    // one more farm, then an upgrade at five hundred times the first farm's price
-    assert.ok(Math.abs(tier.cost - (farm.price + 500)) < 1e-6)
+    // one more farm, then an upgrade at five hundred times what the first farm costs
+    // before discounts, whatever the store asks for the next one
+    assert.ok(Math.abs(tier.cost - (farm.price + 500 * 1100)) < 1e-6)
     // the new farm itself, and all twenty five doubled
     assert.equal(tier.gain, 10 + 250)
 })
@@ -132,4 +133,88 @@ test('without a readable save the flat tier discount still applies', () => {
     const [farm] = S.rankBuildings([{ index: 2, name: 'Farm', owned: 24, price: 1000, perUnitCps: 1 }])
     assert.equal(farm.payback, 670)
     assert.equal(farm.goal, undefined)
+})
+
+const farms = (owned, bought, extra = {}) =>
+    M.goals({
+        buildings: [{ index: 2, name: 'Farm', owned, price: 1000, perUnitCps: 10, baseCps: 8 }],
+        cps: 1e6,
+        upgrades: upgrades(...bought),
+        // every farm achievement is won
+        achievements: none().map(() => true),
+        ...extra
+    })
+
+test('an upgrade that outlived its buildings is not a reason to buy them back', () => {
+    // 24 farms, and the tier at 25 is theirs already: the next one is at 50
+    assert.deepEqual({ ...farms(24, [])[0].needs }, { 2: 25 })
+    assert.deepEqual({ ...farms(24, [12])[0].needs }, { 2: 50 })
+    assert.equal(farms(24, A.data.milestones.TIER_UPGRADES[2]).length, 0)
+})
+
+test('an unshackled tier is worth more, except while born again', () => {
+    const gain = (bought, extra?) => farms(24, bought, extra)[0].gain - 10
+    assert.equal(gain([]), 250)
+    assert.equal(gain([770]), 250)
+    assert.ok(Math.abs(gain([770, 789]) - 250 * 2.8) < 1e-9)
+    assert.equal(gain([770, 789], { ascensionMode: 1 }), 250)
+})
+
+test('fingers are worth what the rest of the store makes of them', () => {
+    const cursors = (owned, others, bought, extra = {}) =>
+        M.goals({
+            buildings: [
+                { index: 0, owned, price: 1000, perUnitCps: 0.8, baseCps: 0.1 },
+                { index: 2, owned: others, price: 1000, perUnitCps: 1, baseCps: 8 }
+            ],
+            cps: 1e6,
+            upgrades: upgrades(...bought, ...A.data.milestones.TIER_UPGRADES[2]),
+            achievements: none().map(() => true),
+            ...extra
+        })[0]
+    // nothing but cursors: Million fingers would multiply nothing
+    assert.equal(cursors(49, 0, [0, 1, 2, 3]), undefined)
+    // 0.8 of its own and 0.2 from two farms, so five times the fingers adds 0.8 to 1
+    assert.ok(Math.abs(cursors(49, 2, [0, 1, 2, 3]).gain - (0.8 + 50 * 0.8 * 0.8)) < 1e-9)
+    // and as much to every click
+    const clicked = cursors(49, 2, [0, 1, 2, 3], { clicksPerSecond: 10 })
+    assert.ok(Math.abs(clicked.gain - cursors(49, 2, [0, 1, 2, 3]).gain - 10 * 0.8) < 1e-9)
+    // the early ones double a cursor
+    assert.deepEqual({ ...cursors(9, 0, [0, 1]).needs }, { 0: 10 })
+    assert.ok(Math.abs(cursors(9, 0, [0, 1]).gain - (0.8 + 10 * 0.8)) < 1e-9)
+})
+
+test('what goes past the milestone is not paid for by it', () => {
+    const goal = { name: 'Centennial', needs: { 5: 100 }, payback: 50 }
+    const spent = []
+    const { reserve } = S
+    const { worthSpending } = reserve
+    reserve.worthSpending = (_, __, price, gain) => {
+        spent.push([price, gain])
+        return false
+    }
+    try {
+        const pick = { index: 5, name: 'Bank', owned: 90, price: 1000, perUnitCps: 1, affordable: true }
+        const { goals } = M
+        M.goals = () => [goal]
+        try {
+            S.decide({
+                cps: 1e5,
+                cookies: 1e12,
+                upgrades: [],
+                buildings: [pick],
+                won: none(),
+                owned: upgrades(),
+                reserve: { baseCps: 1e5 }
+            })
+        } finally {
+            M.goals = goals
+        }
+    } finally {
+        reserve.worthSpending = worthSpending
+    }
+    const gains = new Map(spent.map(([price, gain]) => [Math.round(price), gain]))
+    const towards = S.sumPrice(1000, 10) / 50
+    assert.ok(Math.abs(gains.get(Math.round(S.sumPrice(1000, 100))) - (towards + 90)) < 1e-6)
+    assert.ok(Math.abs(gains.get(Math.round(S.sumPrice(1000, 10))) - towards) < 1e-6)
 })

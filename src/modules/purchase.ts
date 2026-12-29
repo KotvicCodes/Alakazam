@@ -136,6 +136,9 @@ export const api = (function () {
             // which milestones are left, and how much milk is worth
             won: saved?.achievements || null,
             owned: saved?.upgrades || null,
+            ascensionMode: saved?.scalars.ascensionMode,
+            auras: saved ? [saved.scalars.dragonAura, saved.scalars.dragonAura2] : [],
+            slots: (saved && save.minigame('pantheon')?.slots) || [],
             ...globals,
             cookies: balance,
             // passive production is what the game shows; clicking is measured on

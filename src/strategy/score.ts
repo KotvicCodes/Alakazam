@@ -385,8 +385,14 @@ export const api = (function () {
             const pick = affordable[i]
             const worth = n => {
                 const plain = pick.scoredCps * n
+                // a batch may go past the milestone, and the rest is only buildings
+                const towards = pick.goal ? Math.min(n, pick.goal.needs[pick.index] - pick.owned) : 0
                 const gain = pick.goal
-                    ? Math.max(plain, sumPrice(pick.price, n) / pick.goal.payback)
+                    ? Math.max(
+                          plain,
+                          sumPrice(pick.price, towards) / pick.goal.payback +
+                              pick.scoredCps * (n - towards)
+                      )
                     : pick.goal === undefined && crossesThreshold(pick.owned, n)
                       ? plain / THRESHOLD_DISCOUNT
                       : plain
