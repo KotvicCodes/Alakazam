@@ -152,6 +152,37 @@ test('buying pauses while a cookie chain could be running', async () => {
     assert.ok(h.A.purchase.totalBought() > 0)
 })
 
+test('a golden cookie clicked while a purchase is under way ends it', async () => {
+    const h = boot({ save: fx.save().raw, game: { bank: 1e9, cps: 10 } })
+    await h.A.store.ready(h.A.identity.current())
+    const buy = h.A.act.store.buy
+    let calls = 0
+    let golden = 0
+    h.A.shimmers.lastGoldenAt = () => golden
+    h.A.act.store.buy = async (...args) => {
+        const result = await buy(...args)
+        if (++calls === 1) golden = Date.now()
+        return result
+    }
+    await h.A.registry.get('purchase').tick({ budget: { take: () => true } })
+    assert.equal(calls, 1)
+    assert.ok(h.A.purchase.totalBought() > 0)
+})
+
+test('an upgrade is worth no more to the reserve while a buff is running', () => {
+    const fivePercent = {
+        name: 'Plain cookies',
+        kind: 'buy',
+        price: 5e5,
+        description: 'Cookie production multiplier +5%.',
+        affordable: true
+    }
+    const calm = A.strategy.decide(view({ upgrades: [fivePercent], buildings: [] }))
+    const frenzy = A.strategy.decide(view({ upgrades: [fivePercent], buildings: [], cps: 7000 }))
+    assert.notEqual(calm.action, 'buyUpgrade')
+    assert.notEqual(frenzy.action, 'buyUpgrade')
+})
+
 test('toggles are never bought and Chocolate egg is held for the ascension', () => {
     const { classifyUpgrade } = A.catalog
     for (const id of [182, 185, 209, 331, 332, 333, 361, 414, 563, 564, 806, 227]) {
