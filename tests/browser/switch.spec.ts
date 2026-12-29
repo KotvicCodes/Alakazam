@@ -8,14 +8,16 @@ async function combo(game, { mouse = true, buff = true, owned = false } = {}) {
             Object.assign(Game.Objects.Cursor, { amount: 100 })
             Object.assign(Game.Objects.Mine, { amount: 200 })
             // clicks worth a share of production each, or next to nothing
-            const mice = ['Plastic', 'Iron', 'Titanium', 'Adamantium', 'Unobtainium', 'Eludium']
-            if (mouse) for (const name of mice) Game.Upgrades[name + ' mouse'].bought = 1
+            const mice = Object.keys(Game.Upgrades).filter(name => / mouse$/.test(name))
+            if (mouse) for (const name of mice) Game.Upgrades[name].bought = 1
             Game.Upgrades['Get lucky'].bought = 1
             Game.Upgrades['Golden switch'].bought = 1
             Game.Unlock(owned ? 'Golden switch [on]' : 'Golden switch [off]')
             if (owned) Game.Upgrades['Golden switch [off]'].bought = 1
-            Game.cookies = Game.cookiesEarned = 1e13
             Game.CalculateGains()
+            // about what the reserve keeps. A bank far larger is shown too coarsely to
+            // see it grow
+            Game.cookies = Game.cookiesEarned = Game.cookiesPs * 20000
             Game.RebuildUpgrades()
             Alakazam.store.setSetting('enabled', true)
         },
@@ -29,6 +31,8 @@ async function combo(game, { mouse = true, buff = true, owned = false } = {}) {
         },
         owned ? 332 : 331
     )
+    // the counter runs up to a new balance over about a second
+    await game.waitForFunction(() => Math.abs(Game.cookiesd / Game.cookies - 1) < 1e-3)
     if (buff) await game.evaluate(() => void Game.gainBuff('click frenzy', 26, 777))
 }
 
@@ -36,7 +40,9 @@ async function combo(game, { mouse = true, buff = true, owned = false } = {}) {
 async function play(game, seconds: number) {
     return game.evaluate(async seconds => {
         const cookie = document.getElementById('bigCookie')
-        const clicking = setInterval(() => cookie.click(), 1000 / 15)
+        // without a detail the game takes only three clicks a second
+        const click = () => cookie.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+        const clicking = setInterval(click, 1000 / 15)
         const until = Date.now() + seconds * 1000
         while (Date.now() < until) {
             await Alakazam.registry.get('buffs').tick()

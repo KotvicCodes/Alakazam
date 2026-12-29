@@ -26,10 +26,14 @@ test('time left comes from the click buff that ends first', () => {
     assert.equal(S.secondsLeft([{ key: 'elder frenzy', progress: 0 }], []), 0)
 })
 
-test('a lump sum in one sample does not pass for income', () => {
-    assert.equal(S.rateOf([5000]), 0)
-    assert.equal(S.rateOf([900000, 5000, 4000]), 5000)
-    assert.equal(S.rateOf([-100, -50]), 0)
+test('a lump sum does not pass for income, not even spread over two samples', () => {
+    assert.equal(S.rateOf([5000, 5000]), 0)
+    assert.equal(S.rateOf([900000, 700000, 5000]), 5000)
+    assert.equal(S.rateOf([5000, 900000, 700000, 4000, 5000]), 5000)
+    // nor does buying something hide it, once there is more to go on
+    assert.equal(S.rateOf([5000, 5000, -900000, 5000]), 5000)
+    assert.equal(S.rateOf([900000, 900000, 900000, 10, 10, 10, 10, 10]), 10)
+    assert.equal(S.rateOf([-100, -50, -70]), 0)
 })
 
 test('the switch waits for a combo that pays for both ways', () => {

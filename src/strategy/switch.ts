@@ -48,10 +48,12 @@ export const api = (function () {
     }
 
     //* rateOf
-    // Income per second out of how the bank moved, second best sample first. A Lucky
-    // or a wrinkler lifts one sample far above the rest, and anything bought lowers it.
+    // Income per second out of how the bank moved lately. The counter on the page runs
+    // up to a lump sum over a few frames, so a Lucky can lift two samples far above the
+    // rest, and anything bought lowers one. The third best is neither.
     function rateOf(samples) {
-        return samples.length < 2 ? 0 : Math.max(0, samples.slice().sort((a, b) => b - a)[1])
+        const recent = samples.slice(-5)
+        return recent.length < 3 ? 0 : Math.max(0, recent.sort((a, b) => b - a)[2])
     }
 
     //* weigh

@@ -321,7 +321,7 @@ chains pay out of the bank link by link.
 - **Golden switch**: with the heavenly upgrade of that name, turned on for a Click
   frenzy or Dragonflight and off again once the combo is over. It adds half to
   production, more with Residual luck, and clicks follow. Both ways cost an hour of
-  production, so it first watches how fast the bank fills and only pays when the rest
+  production, so it first watches how fast the bank fills for a moment and only pays when the rest
   of the combo returns one and a half times that. A switch you turned on yourself is
   left alone.
 - **Golden cookies** — clicked immediately. Wrath cookies are held off while a
