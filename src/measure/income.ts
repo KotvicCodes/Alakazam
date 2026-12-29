@@ -160,6 +160,21 @@ export const api = (function () {
     const WRINKLER_BITE = 0.05
     const WRINKLER_RETURN = 1.1
 
+    const DRAGON_GUTS = 21
+
+    //* grossCps
+    // production before the wrinklers take their share. The counter shows what is left
+    // of it, while the game caps Lucky and the garden's payouts by the whole. The
+    // counter says whether anything is eating right now, and the save how many.
+    function grossCps(cps) {
+        if (!document.getElementById('cookiesPerSecond')?.classList.contains('wrinkled')) return cps
+        const { wrinklersNumber = 0, dragonAura, dragonAura2 } = save.get()?.scalars || {}
+        const bite =
+            WRINKLER_BITE * (dragonAura === DRAGON_GUTS || dragonAura2 === DRAGON_GUTS ? 1.2 : 1)
+        const eaten = wrinklersNumber * bite
+        return eaten < 1 ? cps / (1 - eaten) : cps
+    }
+
     function shares() {
         const saved:
             import('../core/savefile').ParsedSave | Partial<import('../core/savefile').ParsedSave> =
@@ -213,6 +228,6 @@ export const api = (function () {
     registry.register({ reset, name: 'income', interval: TICK_MS, setting: 'enabled', tick })
 
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
-    return { stats, shares }
+    return { stats, shares, grossCps }
 })()
 window.Alakazam.income = api

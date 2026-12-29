@@ -1,4 +1,4 @@
-const { test, expect, publish, loadAlakazam, openGame, localOnly } = require('./fixtures.ts')
+const { test, expect, publish, minigame, loadAlakazam, openGame, localOnly } = require('./fixtures.ts')
 
 test('the modelled golden cookie interval matches the timers the game rolls', async ({
     game
@@ -107,4 +107,59 @@ test('Chocolate egg stays in the store while ordinary upgrades are bought', asyn
         return [Game.Has('Reinforced index finger'), Game.Has('Chocolate egg')].map(Boolean)
     })
     expect(state).toEqual([true, false])
+})
+
+test('production is read whole while wrinklers are eating from it', async ({
+    game
+}: Record<string, any>) => {
+    await game.evaluate(() => {
+        Game.season = Game.baseSeason = ''
+        Game.Objects.Cursor.amount = 200
+        for (const wrinkler of Game.wrinklers.slice(0, 9)) {
+            wrinkler.phase = 2
+            wrinkler.close = 1
+            wrinkler.hp = 3
+            wrinkler.sucked = 10
+        }
+        Game.CalculateGains()
+    })
+    await publish(game)
+    await game.waitForFunction(() =>
+        document.getElementById('cookiesPerSecond').classList.contains('wrinkled')
+    )
+    const [shown, gross, actual] = await game.evaluate(() => {
+        const shown = Alakazam.live.readGlobals().cps
+        return [shown, Alakazam.income.grossCps(shown), Game.cookiesPs]
+    })
+    expect(shown / actual).toBeCloseTo(0.55, 1)
+    expect(Math.abs(gross / actual - 1)).toBeLessThan(0.02)
+})
+
+test('every crop on its last tick is taken in one pass', async ({ game }: Record<string, any>) => {
+    await minigame(game, 'Farm')
+    await game.evaluate(() => {
+        const farm = Game.Objects.Farm
+        farm.amount = 300
+        farm.level = 9
+        // nowhere near enough to cover the payout
+        Game.cookies = 1
+        const garden = farm.minigame
+        const berry = garden.plants.bakeberry
+        garden.unlockSeed(berry)
+        garden.nextStep = Date.now() + 1e9
+        for (const tile of garden.plot.flat()) tile[0] = tile[1] = 0
+        for (const tile of garden.plot[2].slice(1, 5)) {
+            tile[0] = berry.id + 1
+            tile[1] = 99
+        }
+        garden.buildPlot()
+        Alakazam.store.setSetting('enabled', true)
+    })
+    await publish(game)
+    const left = await game.evaluate(async () => {
+        await Alakazam.registry.get('garden').tick()
+        const { plot, plants } = Game.Objects.Farm.minigame
+        return plot.flat().filter(tile => tile[0] === plants.bakeberry.id + 1).length
+    })
+    expect(left).toBe(0)
 })
