@@ -11,6 +11,9 @@ declare global {
         settleBuffs?: any
         transactionProduct?: any
         refusedClicks?: any
+        resumeVisit?: any
+        visit?: any
+        visitPaused?: any
         restoreLumpWait?: any
         releaseLumpWait?: any
         pendingLumpTick?: any
