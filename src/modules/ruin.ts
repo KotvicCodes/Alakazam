@@ -179,7 +179,7 @@ export const api = (function () {
         if (!on) bonus = 0
         const buff = clickBuff()
         const seconds = secondsFor(on, buff)
-        clicks.setMultiplier((1 + bonus) * buff, now)
+        clicks.setMultiplier((1 + bonus) * buff)
         refreshEstimate(now)
         const each = PER_SALE[tier()] || 0
         publish(each)
