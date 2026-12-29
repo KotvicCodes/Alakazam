@@ -135,6 +135,29 @@ test('production is read whole while wrinklers are eating from it', async ({
     expect(Math.abs(gross / actual - 1)).toBeLessThan(0.02)
 })
 
+test('a wrinkler the save has not heard of is counted', async ({ game }: Record<string, any>) => {
+    await game.evaluate(() => {
+        Game.season = Game.baseSeason = ''
+        Game.Objects.Cursor.amount = 200
+        Game.CalculateGains()
+    })
+    await publish(game)
+    await game.evaluate(() => {
+        const [wrinkler] = Game.wrinklers
+        wrinkler.phase = 2
+        wrinkler.close = 1
+        wrinkler.hp = 3
+        Game.CalculateGains()
+    })
+    await game.waitForFunction(() =>
+        document.getElementById('cookiesPerSecond').classList.contains('wrinkled')
+    )
+    const error = await game.evaluate(
+        () => Alakazam.income.grossCps(Alakazam.live.readGlobals().cps) / Game.cookiesPs - 1
+    )
+    expect(Math.abs(error)).toBeLessThan(0.02)
+})
+
 test('every crop on its last tick is taken in one pass', async ({ game }: Record<string, any>) => {
     await minigame(game, 'Farm')
     await game.evaluate(() => {
