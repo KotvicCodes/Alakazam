@@ -425,9 +425,10 @@ export const api = (function () {
     }
 
     //* fillPlot
-    // seeds are priced on the production showing, so not while a buff inflates it
+    // seeds are priced on the production showing, so not while a buff inflates it. A
+    // buff nobody has named yet might, and is named within a second or so.
     function fillPlot(s) {
-        if (live.readBuffs().length > 0) return false
+        if (buffs.active().some(b => !b.effect || b.effect.production)) return false
         return s.empty.filter(tile => plantAt(FARM_CROP, tile)).length > 0
     }
 

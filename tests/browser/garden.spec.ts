@@ -124,3 +124,22 @@ test('a farm level the save has not caught up with still counts for the achievem
     await tick(game)
     expect(await state(game)).toMatchObject({ planted: 36, eden: 1, times: 0 })
 })
+
+for (const [buff, planted] of <[string, number][]>[
+    ['sugar blessing', 36],
+    ['frenzy', 0]
+]) {
+    test(`a ${buff} ${planted ? 'does not hold' : 'holds'} planting back`, async ({
+        game
+    }: Record<string, any>) => {
+        await finish(game, { sacrificed: 1 })
+        const named = await game.evaluate(async buff => {
+            Game.gainBuff(buff, 3600, 7)
+            await Alakazam.registry.get('buffs').tick()
+            return Alakazam.buffs.active().map(b => b.effect?.key)
+        }, buff)
+        expect(named).toEqual([buff])
+        await tick(game)
+        expect(await state(game)).toMatchObject({ planted })
+    })
+}
