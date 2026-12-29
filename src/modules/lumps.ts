@@ -508,11 +508,13 @@ export const api = (function () {
 
         const spend = nextSpend(held)
         if (spend) {
-            console.log(`Alakazam: levelling ${spend.name} for ${spend.cost} sugar lumps (${spend.why})`)
             const lease = window.Alakazam.transactions.acquire('lumps')
             if (!lease) return
             try {
-                await levelUp(spend, lease)
+                if (await levelUp(spend, lease))
+                    console.log(
+                        `Alakazam: levelled ${spend.name} for ${spend.cost} sugar lumps (${spend.why})`
+                    )
             } finally {
                 lease.release()
             }
