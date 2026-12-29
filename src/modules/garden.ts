@@ -20,7 +20,7 @@ export const api = (function () {
     // and cannot establish that a plant is ready to harvest.
 
     const { simulateClick } = window.Alakazam.safety.input('garden')
-    const { save, store, registry } = window.Alakazam
+    const { save, store, registry, live, buffs } = window.Alakazam
     const plants = window.Alakazam.data.plants
 
     const INTERVAL_MS = 20000
@@ -204,6 +204,25 @@ export const api = (function () {
         return best
     }
 
+    //* isDying
+    // the game fades a plant that will be gone at the next garden tick
+    function isDying(tile) {
+        const icon = document.getElementById(`gardenTileIcon-${tile.x}-${tile.y}`)
+        return !!icon && icon.style.opacity === '0.5'
+    }
+
+    //* payoutReady
+    // A ripe cookie crop keeps until it dies, and what it pays is capped by the
+    // bank. So it waits for a bank that covers it, and for a Clot to pass, and is
+    // taken regardless on its last tick: a partial payout beats none.
+    function payoutReady(tile, key) {
+        const payout = plants.PAYOUTS[key]
+        if (!payout || isDying(tile)) return true
+        if (buffs.active().some(b => b.effect && b.effect.key === 'clot')) return false
+        const { cookies, cps } = live.readGlobals()
+        return cookies * payout.share >= cps * payout.seconds
+    }
+
     //* worthHarvesting
     // three reasons to pull a plant: it is a species we have never harvested and
     // doing so writes it into the seed log, it pays out cookies or a sugar lump,
@@ -221,7 +240,9 @@ export const api = (function () {
                 return null
             }
         }
-        if (plants.VALUABLE.indexOf(key) !== -1) return 'pays out when harvested'
+        if (plants.VALUABLE.indexOf(key) !== -1) {
+            return payoutReady(tile, key) ? 'pays out when harvested' : null
+        }
         if (plants.WEEDS.indexOf(key) !== -1) return 'is a weed'
         return null
     }

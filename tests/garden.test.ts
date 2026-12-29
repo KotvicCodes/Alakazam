@@ -19,7 +19,8 @@ async function gardenBoot({
     id = 8,
     age = 1,
     unlocked = [],
-    savedEmpty = false
+    savedEmpty = false,
+    cps = 1000
 }: Record<string, any> = {}) {
     const h = boot({
         save: fx.save({
@@ -29,7 +30,7 @@ async function gardenBoot({
                 2: fx.garden({ unlocked, plot: savedEmpty ? [] : [[[id + 1, age]]] })
             }
         }).raw,
-        game: { bank: 1e9, cps: 1000 }
+        game: { bank: 1e9, cps }
     })
     await h.A.store.ready('t')
 
@@ -590,4 +591,20 @@ test('tick never plants into the last empty tile and leaves the 3x3 center open 
     assert.equal(after.empty.length, 1)
     assert.equal(after.empty[0].x, 3)
     assert.equal(after.empty[0].y, 3)
+})
+
+test('a ripe cookie crop waits for a bank that covers it, until its last tick', async () => {
+    const h = await gardenBoot({ age: 50, unlocked: [8], cps: 1e6 })
+    // 1e6 CpS makes the full payout 1.8e9, which needs sixty times this bank
+    await h.tick()
+    assert.equal(h.live.harvests, 0)
+    h.icon.style.opacity = '0.5'
+    await h.tick()
+    assert.equal(h.live.harvests, 1)
+})
+
+test('a locked cookie crop is harvested for its seed whatever the bank holds', async () => {
+    const h = await gardenBoot({ age: 50, cps: 1e6 })
+    await h.tick()
+    assert.equal(h.live.unlocked.has(8), true)
 })
