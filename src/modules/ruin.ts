@@ -178,7 +178,8 @@ export const api = (function () {
         if (sold === 0) return
         casts++
         bonus += sold * chosen.each
-        await repay(lease)
+        // they may have come into the store since. Then the next tick buys them back
+        if (!playerInStore()) await repay(lease)
         // the save can be a minute behind the temple, and without the spirit this is
         // nothing but a bad trade
         if (!(await transactions.until(lease, active, BONUS_WAIT_MS)) && lease.valid()) {
