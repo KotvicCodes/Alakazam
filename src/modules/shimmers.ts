@@ -26,6 +26,7 @@ export const api = (function () {
 
     const counts = { golden: 0, wrath: 0, reindeer: 0, skipped: 0 }
     const opacityState = new WeakMap()
+    const passed = new WeakSet()
     let lastGoldenAt = 0
     let seenSpellsCast = null
     let seenDomSpellsCast = null
@@ -113,8 +114,14 @@ export const api = (function () {
         const buffed = anyBuff && (buffs.blocksAscension() || buffs.hasProductionBuff())
 
         for (const shimmer of shimmers) {
-            if (shimmer.wrath && buffed) {
-                counts.skipped++
+            // a cookie cast from here was read before it was conjured, so a wrath one
+            // is taken or left on what it holds rather than on its odds
+            const fate = shimmer.wrath ? window.Alakazam.grimoire.fateOf(shimmer.element) : null
+            const welcome =
+                fate && ['combo', 'always'].includes(window.Alakazam.strategy.fate.grade(fate.effect))
+            if (shimmer.wrath && !welcome && (buffed || fate)) {
+                if (!passed.has(shimmer.element)) counts.skipped++
+                passed.add(shimmer.element)
                 continue
             }
 

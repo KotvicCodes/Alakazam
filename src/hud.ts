@@ -325,6 +325,8 @@ export const api = (function () {
             section('grimoire')
             row('magic', `${Math.floor(debug.grimoire.magic)}/${debug.grimoire.magicM}`)
             row('next cast', `${Math.round(debug.grimoire.secondsToFthof)}s`)
+            if (debug.grimoire.forecast?.length)
+                row('fates', debug.grimoire.forecast.slice(0, 3).join(', '))
         }
 
         // the pantheon section is gone: the temple shows its own swaps and its own
