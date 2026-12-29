@@ -143,3 +143,20 @@ for (const [buff, planted] of <[string, number][]>[
         expect(await state(game)).toMatchObject({ planted })
     })
 }
+
+test('wheat about to die is all harvested in one pass', async ({ game }: Record<string, any>) => {
+    await finish(game, { sacrificed: 1 })
+    const before = await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        for (const tile of garden.plot.flat()) {
+            tile[0] = 1
+            tile[1] = 99
+        }
+        garden.buildPlot()
+        return garden.harvests
+    })
+    await publish(game)
+    await tick(game)
+    expect(await state(game)).toMatchObject({ planted: 0 })
+    expect(await game.evaluate(() => Game.Objects.Farm.minigame.harvests)).toBe(before + 36)
+})

@@ -433,11 +433,12 @@ export const api = (function () {
     }
 
     function finished(s) {
-        // a crop about to die still counts as a harvest if it is taken first
-        for (const tile of s.occupied) {
-            if (tile.plant?.key === FARM_CROP && isDying(tile) && harvest(tile, 'is about to die'))
-                return true
-        }
+        // a crop about to die still counts as a harvest if it is taken first. They were
+        // planted together and go together, so all of them now or most of them never.
+        const taken = s.occupied.filter(
+            tile => tile.plant?.key === FARM_CROP && isDying(tile) && harvest(tile, 'is about to die')
+        )
+        if (taken.length > 0) return true
         if (edenLeft()) return fillPlot(s)
         return s.sacrificed ? fillPlot(s) : sacrifice()
     }
