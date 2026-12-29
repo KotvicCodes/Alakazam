@@ -223,17 +223,19 @@ buying or the tick's click budget runs out.
    predictable than trying to price them. Toggles, pledges and season switchers
    are classified and skipped. Their effects are still parsed out of the tooltip
    where possible, and reported, but nothing hinges on whether that worked.
-2. **Buildings** are scored by payback, price over per-unit production, with a
-   discount for a purchase that crosses 10, 25, 50, 100 and so on, because those
-   unlock the next tiered upgrade.
+2. **Buildings** are scored by payback, price over per-unit production, or by the
+   milestone they lead to if that pays back sooner. `src/strategy/milestones.ts`
+   prices each one as a bundle: the buildings still missing plus the upgrade they
+   unlock, against the doubled output, the achievement's milk through the kittens
+   you own, and the butter biscuit for a hundred of everything. Without a readable
+   save it falls back to a flat discount for crossing a tier.
 3. If the best building is not affordable, **wait** rather than settling for a
    worse one.
 
 **How many to buy** is its own decision, and the largest of three rules wins:
 buying one at a time is always the most efficient, so the batch size is however
 many a one-at-a-time loop would have bought before something else became the
-better target; a batch that reaches a tier boundary is worth slightly worse
-payback; and once a batch costs under a twentieth of the bank, take it, because
+better target; a batch goes as far as the milestone it is for; and once a batch costs under a twentieth of the bank, take it, because
 the elapsed time of clicking singles costs more than the ordering efficiency it
 protects.
 

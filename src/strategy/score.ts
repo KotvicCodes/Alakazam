@@ -259,18 +259,36 @@ export const api = (function () {
     //* rankBuildings
     // scores every building we could eventually buy by payback, best first. a
     // building with no readable per-unit CpS (Infinity payback) sorts to the back.
-    function rankBuildings(buildings) {
+    //
+    // `goals` are the milestones within reach, priced: see strategy/milestones.js.
+    // Without them, when the save cannot be read, a tier within reach is worth a
+    // flat discount instead.
+    function rankBuildings(buildings, goals = null) {
+        const { goalFor } = window.Alakazam.strategy.milestones
         return buildings
             .map(b => {
                 // prefer the exact tooltip figure; before a building is owned that
                 // is NaN, so fall back to its published base production
                 const cps = Number.isFinite(b.perUnitCps) && b.perUnitCps > 0 ? b.perUnitCps : b.baseCps
                 let payback = paybackSeconds(b.price, cps)
+                if (goals) {
+                    const goal = goalFor(goals, b)
+                    const helps = !!goal && goal.payback < payback
+                    if (helps) payback = goal.payback
+                    return { ...b, scoredCps: cps, payback, goal: helps ? goal : null }
+                }
                 const nextUnitCrosses = crossesThreshold(b.owned, 1)
                 if (nextUnitCrosses && Number.isFinite(payback)) payback *= THRESHOLD_DISCOUNT
                 return { ...b, scoredCps: cps, payback, crossesThreshold: nextUnitCrosses }
             })
             .sort((a, b) => a.payback - b.payback)
+    }
+
+    // what a batch is for, when it is for more than the buildings in it
+    function tierNote(building, count) {
+        if (building.goal) return `, towards ${building.goal.name}`
+        if (building.goal === null) return ''
+        return crossesThreshold(building.owned, count) ? ', crosses tier' : ''
     }
 
     //! chooseAmount
@@ -313,11 +331,17 @@ export const api = (function () {
             efficient = ratio <= 1 ? 1 : Math.floor(Math.log(ratio) / Math.log(PRICE_GROWTH))
         }
 
+        // everything a milestone still needs is one purchase in several parts
+        if (best.goal && best.payback <= runnerUpPayback) {
+            efficient = Math.max(efficient, best.goal.needs[best.index] - best.owned)
+        }
+
         for (const n of offered) {
             const cost = sumPrice(best.price, n)
             if (cost > bank) continue
             if (n <= efficient) return n
-            if (crossesThreshold(best.owned, n)) return n
+            // a priced milestone has already had its say above
+            if (best.goal === undefined && crossesThreshold(best.owned, n)) return n
             if (cost <= bank * SURPLUS_SHARE) return n
         }
         return 1
@@ -357,8 +381,12 @@ export const api = (function () {
         for (let i = 0; i < affordable.length; i++) {
             const pick = affordable[i]
             const worth = n => {
-                const gain =
-                    pick.scoredCps * n * (crossesThreshold(pick.owned, n) ? 1 / THRESHOLD_DISCOUNT : 1)
+                const plain = pick.scoredCps * n
+                const gain = pick.goal
+                    ? Math.max(plain, sumPrice(pick.price, n) / pick.goal.payback)
+                    : pick.goal === undefined && crossesThreshold(pick.owned, n)
+                      ? plain / THRESHOLD_DISCOUNT
+                      : plain
                 return reserve.worthSpending(bank, view.cookies, sumPrice(pick.price, n), gain)
             }
             const runnerUp = affordable[i + 1] ? affordable[i + 1].payback : Infinity
@@ -368,7 +396,7 @@ export const api = (function () {
             if (!amount) continue
             // the ordinary path says the same thing with a better reason attached
             if (pick === best && amount === chooseAmount(pick, runnerUp, view.cookies)) return null
-            const tier = crossesThreshold(pick.owned, amount) ? ', crosses tier' : ''
+            const tier = tierNote(pick, amount)
             return {
                 action: 'buyBuilding',
                 target: pick,
@@ -389,8 +417,17 @@ export const api = (function () {
     // Returns { action, target, amount, reason } where target carries the element.
     function decide(view) {
         const upgrades = scoreUpgrades(view)
-        const buildings = rankBuildings(view.buildings).filter(b => Number.isFinite(b.payback))
-        const { reserve } = window.Alakazam.strategy
+        const { reserve, milestones } = window.Alakazam.strategy
+        const goals = view.won
+            ? milestones.goals({
+                  ...view,
+                  // a milestone outlasts the buff that happens to be running
+                  cps: view.reserve ? view.reserve.baseCps : view.cps,
+                  upgrades: view.owned,
+                  achievements: view.won
+              })
+            : null
+        const buildings = rankBuildings(view.buildings, goals).filter(b => Number.isFinite(b.payback))
         const bank = view.reserve || null
 
         // upgrades first, cheapest first: see the note at the top of the file. The
@@ -436,7 +473,7 @@ export const api = (function () {
         if (bestBuilding.affordable) {
             const runnerUp = buildings.length > 1 ? buildings[1].payback : Infinity
             const amount = chooseAmount(bestBuilding, runnerUp, view.cookies)
-            const tier = crossesThreshold(bestBuilding.owned, amount) ? ', crosses tier' : ''
+            const tier = tierNote(bestBuilding, amount)
             return {
                 action: 'buyBuilding',
                 target: bestBuilding,
@@ -467,7 +504,7 @@ export const api = (function () {
             const pick = affordable[0]
             const runnerUp = affordable.length > 1 ? affordable[1].payback : Infinity
             const amount = chooseAmount(pick, runnerUp, view.cookies)
-            const tier = crossesThreshold(pick.owned, amount) ? ', crosses tier' : ''
+            const tier = tierNote(pick, amount)
             return {
                 action: 'buyBuilding',
                 target: pick,

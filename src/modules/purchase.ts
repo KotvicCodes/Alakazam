@@ -129,9 +129,13 @@ export const api = (function () {
             }
         }
 
+        const saved = save.trusted() ? save.get() : null
         return {
             timestamp: Date.now(),
             reserve,
+            // which milestones are left, and how much milk is worth
+            won: saved?.achievements || null,
+            owned: saved?.upgrades || null,
             ...globals,
             cookies: balance,
             // passive production is what the game shows; clicking is measured on
