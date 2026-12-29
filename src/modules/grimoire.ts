@@ -97,8 +97,8 @@ export const api = (function () {
     // when the player last did something the save has yet to hear of, and the biscuit that
     // was running at the time
     const touched = { save: -Infinity, season: -Infinity, running: '' }
-    // a file is chosen first and read after
-    const LOAD_MS = 5000
+    // a file is chosen first and read after, and nothing says when that is done
+    const LOAD_MS = 60000
     let casting = false
     // the save revision a prediction last failed at; see cast
     let misreadAt = null
@@ -219,9 +219,8 @@ export const api = (function () {
         const target = event.target as HTMLElement
         const now = Date.now()
         const spell = target?.closest?.('[id^="grimoireSpell"]')
-        // one there is no magic for does nothing
-        if (spell?.classList.contains('ready') && !casting)
-            counted = { total: NaN, at: now, outdated: shownTotal() }
+        // whether there was magic for it is drawn late as well, so any click will do
+        if (spell && !casting) counted = { total: NaN, at: now, outdated: shownTotal() }
         const biscuit = target?.closest?.('#toggleUpgrades .crate.upgrade')
         if (biscuit && SEASON_SWITCHES[biscuit.getAttribute('data-id')]) {
             touched.season = now
@@ -287,8 +286,8 @@ export const api = (function () {
         if (seasonSeen.revision !== revision) seasonSeen = { revision, running }
         // the timer from before a switch stays until the store is redrawn, and with Eternal
         // seasons there is none to see
-        const switched = touched.season > -Infinity && unsaved(touched.season)
-        if (switched && running === touched.running) return null
+        if (touched.season > -Infinity && unsaved(touched.season))
+            return running && running !== touched.running ? running : null
         if (running) return running
         return seasonSeen.running ? null : save.get().scalars.season
     }
