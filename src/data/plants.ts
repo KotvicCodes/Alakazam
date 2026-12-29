@@ -121,6 +121,18 @@ export const api = (function () {
         'queenbeetLump'
     ]
 
+    //* Payouts
+    // What the cookie crops above pay: `seconds` of the CpS showing at harvest, but
+    // never more than `share` of the bank. Dividing one by the other gives the bank
+    // each of them needs before it pays in full.
+    const PAYOUTS = {
+        bakeberry: { seconds: 30 * 60, share: 0.03 },
+        chocoroot: { seconds: 3 * 60, share: 0.03 },
+        whiteChocoroot: { seconds: 3 * 60, share: 0.03 },
+        queenbeet: { seconds: 60 * 60, share: 0.04 },
+        duketater: { seconds: 2 * 60 * 60, share: 0.08 }
+    }
+
     //* Weeds
     // these spread on their own and crowd out whatever is being cultivated
     const WEEDS = ['meddleweed', 'brownMold', 'whiteMildew', 'crumbspore']
@@ -192,6 +204,7 @@ export const api = (function () {
         PLANTS,
         MUTATIONS,
         VALUABLE,
+        PAYOUTS,
         WEEDS,
         SOILS,
         PLOT_LIMITS,

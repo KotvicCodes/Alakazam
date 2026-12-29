@@ -200,7 +200,8 @@ registers itself, so adding one is a file and a manifest line.
 - `src/act/loans.js` — the bank's three loan slots, which nothing outside the
   pre-ascension sequence may touch.
 
-**Decisions** — `src/strategy/score.js` for purchases, `src/strategy/ascend.js` for
+**Decisions** — `src/strategy/score.js` for purchases,
+`src/strategy/reserve.js` for what the bank is worth unspent, `src/strategy/ascend.js` for
 prestige, `src/strategy/dragon.js` for auras and `src/strategy/pantheon.js` for
 spirits. All pure functions over measured data, and the last two return the terms
 behind every score so the reasoning can be printed rather than trusted.
@@ -236,11 +237,21 @@ payback; and once a batch costs under a twentieth of the bank, take it, because
 the elapsed time of clicking singles costs more than the ordering efficiency it
 protects.
 
-It will hold cookies back for something better, but only for about a minute.
-This is the current purchase heuristic, not a full economic model: a building
-starts paying immediately, but banked cookies can also increase Lucky and garden
-payouts. Past that limit it buys the best thing it can actually afford; a shared
-reserve policy remains future work.
+It will hold cookies back for a better building, but only for about a minute: a
+building starts paying immediately. Past that it buys the best thing it can afford.
+
+**The bank reserve.** Lucky pays 15% of the bank, capped at fifteen minutes of CpS,
+so a bank that is always empty makes every one of them worthless. Rather than keep a
+fixed amount back, `src/strategy/reserve.ts` prices the bank like everything else: a
+banked cookie earns `0.15 x P(Lucky) / seconds between golden cookies`, up to the cap
+at 6000 seconds of CpS, and less up to 42000 seconds for a Lucky that lands inside a
+Frenzy. A purchase goes ahead when the production it adds beats that. Early in a run
+everything does; later the reserve fills on its own and only the surplus is spent.
+The spawn interval comes from the luck upgrades in the save. There is no reserve
+while golden cookies are switched off, in the game or in the panel.
+
+Buying also pauses for five seconds after each golden cookie click, because cookie
+chains pay out of the bank link by link.
 
 ## What else it plays
 - **Sugar lumps** — harvests on ripe, where the game guarantees the lump, rather
@@ -259,7 +270,9 @@ reserve policy remains future work.
   grandmapocalypse: the game's own button skips the tech pool.
 - **Garden** — reads the plot and seed log from the save, hunts the next reachable
   mutation, harvests anything that unlocks a seed or pays out, and switches to
-  wood chips to triple mutation chances while hunting.
+  wood chips to triple mutation chances while hunting. Crops that pay cookies
+  are capped by the bank, so ripe ones wait for a bank that covers them, or for
+  their last tick.
 - **Grimoire** — models magic capacity and regeneration from the game's own
   formulas, and casts Force the Hand of Fate only while a production buff is up.
 - **Pantheon** — sets up the temple and then mostly leaves it alone, because swaps
@@ -272,7 +285,8 @@ reserve policy remains future work.
   dragon is wearing Supreme Intellect the whole table changes, because it promotes
   every slot a tier, and that is the one place the two minigames meet.
 - **Golden cookies** — clicked immediately. Wrath cookies are held off while a
-  buff is running, so a Clot or a Ruin cannot end a combo.
+  combo is running, so a Clot or a Ruin cannot end it. Long buffs that are not a
+  combo, such as Sugar blessing, do not hold them off.
 - **Stock market** — the save records each good's hidden trend outright, so
   Alakazam trades on that. Switch trading off and it keeps reporting the signals
   without touching your money.

@@ -52,6 +52,7 @@ export interface AlakazamAPI {
     strategy: typeof import('../src/strategy/score').api & {
         dragon: typeof import('../src/strategy/dragon').api
         ascend: typeof import('../src/strategy/ascend').api
+        reserve: typeof import('../src/strategy/reserve').api
         pantheon: typeof import('../src/strategy/pantheon').api
     }
 }

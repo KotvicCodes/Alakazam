@@ -27,7 +27,7 @@ export const api = (function () {
     //
     // That last step is also the game's "Debt evasion" achievement.
 
-    const { save, store, registry, catalog, buffs } = window.Alakazam
+    const { save, store, registry, catalog, buffs, live } = window.Alakazam
     const { worthAscending, cookiesFor } = window.Alakazam.strategy.ascend
     const { priority, COST, PERMANENT_PICKS, SLOT_NAMES, KITTEN, permanentRank, normalise } =
         window.Alakazam.data.heavenly
@@ -569,6 +569,18 @@ export const api = (function () {
         return loanData.ORDER.some(id => taken.indexOf(id) === -1 && loanAct.offered(id))
     }
 
+    //* crackEgg
+    // Chocolate egg hands over five percent of the bank when it is bought, which
+    // counts toward prestige like any other cookie. Purchasing leaves it alone all
+    // run so that it can be spent here, before the loans take their downpayments.
+    function crackEgg() {
+        const key = 'id:' + tooltip.CHOCOLATE_EGG
+        const crate = live.readUpgradeCrates().find(c => c.key === key)
+        if (!crate || !crate.element.classList.contains('enabled')) return false
+        window.Alakazam.safety.input('ascend').simulateClick(crate.element)
+        return true
+    }
+
     //! The sequence
 
     //* hoardAtRisk
@@ -670,6 +682,7 @@ export const api = (function () {
             if (buffs.blocksAscension()) return
 
             if (!hoardSafe()) return
+            crackEgg()
             taken = []
             harvestFrom = 0
             setPhase('loans')

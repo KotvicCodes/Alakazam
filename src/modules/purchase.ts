@@ -22,7 +22,7 @@ export const api = (function () {
 
     const { simulateClick } = window.Alakazam.safety.input('purchase')
     const { decide } = window.Alakazam.strategy
-    const { live, catalog, save, store, registry, act, clicks } = window.Alakazam
+    const { live, catalog, save, store, registry, act, clicks, income } = window.Alakazam
     const { BASE_PRODUCTION } = window.Alakazam.data.buildings
 
     const INTERVAL_MS = 250
@@ -72,6 +72,8 @@ export const api = (function () {
     // More often than this is just noise on the page.
     const BUY_ALL_EVERY_MS = 2000
 
+    const CHAIN_GRACE_MS = 5000
+
     let bought = 0
     let lastBuyAllAt = 0
     let buyAllPresses = 0
@@ -117,8 +119,19 @@ export const api = (function () {
             })
         }
 
+        const reserve = bankReserve(globals.cps)
+        if (reserve) {
+            // compare like with like: the reserve is priced on production with no
+            // buff running, and a tooltip read during a Frenzy is not
+            for (const b of buildings) {
+                const share = catalog.buildingShare(b.index)
+                if (Number.isFinite(share)) b.perUnitCps = share * reserve.baseCps
+            }
+        }
+
         return {
             timestamp: Date.now(),
+            reserve,
             ...globals,
             cookies: balance,
             // passive production is what the game shows; clicking is measured on
@@ -130,6 +143,26 @@ export const api = (function () {
             buildings,
             upgrades
         }
+    }
+
+    //* bankReserve
+    // what the bank is worth to golden cookies right now, or null when there is no
+    // reason to hold any of it: the module that clicks them is off, the save that
+    // says which luck upgrades are owned cannot be trusted, or none can appear.
+    function bankReserve(cps) {
+        if (!store.moduleEnabled('shimmers') || !save.trusted()) return null
+        const s = save.get()
+        const measured = income.stats()
+        // the smoothed unbuffed rate, but only while something is distorting the
+        // live one: it trails a run that is still growing
+        const distorted = live.readBuffs().length > 0 && measured.baseCps > 0
+        const baseCps = income.grossCps(distorted ? measured.baseCps : cps)
+        return window.Alakazam.strategy.reserve.model({
+            upgrades: s.upgrades,
+            elderWrath: s.scalars.elderWrath,
+            baseCps,
+            incomeMult: measured.measured ? 1 + measured.goldenCps / Math.max(1, measured.baseCps) : 1
+        })
     }
 
     function wait(ms) {
@@ -262,8 +295,18 @@ export const api = (function () {
     }
 
     async function tick(ctx) {
+        // A cookie chain pays out of the bank too, link by link, and its next link
+        // appears three seconds after the last one was clicked. Spending in between
+        // ends the chain. Which golden cookies start one cannot be told apart in
+        // every language, so every click gets the same short pause.
+        const chainPossible = () => Date.now() - window.Alakazam.shimmers.lastGoldenAt() < CHAIN_GRACE_MS
+        if (chainPossible()) return
         const lease = window.Alakazam.transactions.acquire('purchase')
         if (!lease) return
+        // the click may also land while a purchase is waiting for the store to redraw,
+        // so whatever is checked before spending checks this as well
+        const held = lease.valid
+        lease.valid = () => held() && !chainPossible()
         try {
             await act.store.withBulk('buy', 1, () => drain(ctx, lease), lease)
         } finally {

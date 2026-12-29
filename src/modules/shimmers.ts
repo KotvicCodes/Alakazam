@@ -15,7 +15,7 @@ export const api = (function () {
 
     const { simulateClick } = window.Alakazam.safety.input('shimmers')
     const { firstNumberIn } = window.Alakazam.parse
-    const { live, registry, save, store } = window.Alakazam
+    const { live, registry, save, store, buffs } = window.Alakazam
 
     const INTERVAL_MS = 50
     const FADING_LUCK_ID = 264
@@ -26,6 +26,7 @@ export const api = (function () {
 
     const counts = { golden: 0, wrath: 0, reindeer: 0, skipped: 0 }
     const opacityState = new WeakMap()
+    let lastGoldenAt = 0
     let seenSpellsCast = null
     let seenDomSpellsCast = null
     let attemptRevision = null
@@ -103,9 +104,13 @@ export const api = (function () {
         const shimmers = live.readShimmers()
         if (shimmers.length === 0) return
 
-        // any buff on screen means a combo is in progress and a wrath roll could
-        // undo it. reading it here rather than per shimmer keeps the hot path cheap.
-        const buffed = live.readBuffs().length > 0
+        // A combo in progress is something a wrath roll could undo. A day of Sugar
+        // blessing, an hour of "Gifted out" and the tail of a Clot are buffs too,
+        // and holding off for those would waste every wrath cookie until they end.
+        // An effect that cannot be named counts as a combo until it can.
+        // reading it here rather than per shimmer keeps the hot path cheap.
+        const anyBuff = live.readBuffs().length > 0
+        const buffed = anyBuff && (buffs.blocksAscension() || buffs.hasProductionBuff())
 
         for (const shimmer of shimmers) {
             if (shimmer.wrath && buffed) {
@@ -120,7 +125,7 @@ export const api = (function () {
             const holdForFadingLuck =
                 !shimmer.wrath &&
                 shimmer.type !== 'reindeer' &&
-                !buffed &&
+                !anyBuff &&
                 !conjuredBySpell &&
                 shimmers.length === 1 &&
                 counts.golden >= 1 &&
@@ -176,6 +181,7 @@ export const api = (function () {
             }
 
             simulateClick(shimmer.element)
+            if (shimmer.type !== 'reindeer') lastGoldenAt = Date.now()
             if (shimmer.wrath) {
                 counts.wrath++
                 if (conjuredBySpell) {
@@ -200,6 +206,6 @@ export const api = (function () {
 
     registry.register({ name: 'shimmers', interval: INTERVAL_MS, tick })
 
-    return { counts: () => ({ ...counts }) }
+    return { counts: () => ({ ...counts }), lastGoldenAt: () => lastGoldenAt }
 })()
 window.Alakazam.shimmers = api

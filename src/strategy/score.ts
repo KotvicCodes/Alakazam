@@ -128,6 +128,9 @@ export const api = (function () {
     function upgradeDeltaCps(upgrade, view) {
         const text = (upgrade.description || '').replace(/\s+/g, ' ')
         if (!text) return NaN
+        // the reserve is priced on production without buffs, and buildings are scaled
+        // to match, so a share of production has to be a share of the same one
+        const cps = view.reserve ? view.reserve.baseCps : view.cps
 
         // This doubles the base mouse/cursor terms before additive finger and
         // clicking bonuses. The measured totals do not separate those terms,
@@ -191,13 +194,13 @@ export const api = (function () {
         if (!m) m = /\+([\d.]+)% (?:cookie production|cookies? per second)/i.exec(text)
         if (m) {
             const pct = parseFloat(m[1])
-            if (Number.isFinite(pct) && Number.isFinite(view.cps)) return view.cps * (pct / 100)
+            if (Number.isFinite(pct) && Number.isFinite(cps)) return cps * (pct / 100)
         }
 
         // kitten upgrades scale with milk rather than stating a number. they are
         // reliably strong, so treat them as a solid multiplier rather than unknown.
         if (/you gain more cps the more milk you have/i.test(text)) {
-            return Number.isFinite(view.cps) ? view.cps * 0.1 : NaN
+            return Number.isFinite(cps) ? cps * 0.1 : NaN
         }
 
         //! Clicking upgrades
@@ -209,8 +212,8 @@ export const api = (function () {
         if (rate >= 0) {
             // "Clicking gains +1% of your CpS."
             m = /clicking gains \+?([\d.]+)% of your (?:cps|cookies per second)/i.exec(text)
-            if (m && Number.isFinite(view.cps)) {
-                return rate * view.cps * (parseFloat(m[1]) / 100)
+            if (m && Number.isFinite(cps)) {
+                return rate * cps * (parseFloat(m[1]) / 100)
             }
 
             // "The mouse and cursors gain +0.1 cookies for each non-cursor object owned."
@@ -323,6 +326,64 @@ export const api = (function () {
         return 1
     }
 
+    //* saveOrSpend
+    // The same choice as below, for a bank that golden cookies are paying out of.
+    // Returns null when the reserve has no objection to the ordinary answer.
+    function saveOrSpend(view, bank, buildings, inReach) {
+        const { reserve } = window.Alakazam.strategy
+        const best = buildings[0]
+        const wait = (target, reason) => ({
+            action: 'wait',
+            target,
+            amount: 0,
+            payback: target.payback,
+            measured: true,
+            reason
+        })
+
+        // An upgrade the bank could pay for but the reserve is holding back needs
+        // the surplus to build up. Buildings are always on sale, so without this
+        // they would eat that surplus a purchase at a time and it never would.
+        const held = inReach[0]
+        if (held) {
+            const gain = held.measured ? held.deltaCps : reserve.assumedGain(bank)
+            if (paybackSeconds(held.price, gain) <= best.payback) {
+                return wait(best, `banking for ${held.name} and Lucky`)
+            }
+        }
+
+        const affordable = buildings.filter(b => b.affordable)
+        if (affordable.length === 0) return null
+        // out of reach but close enough to wait for, as below
+        if (!best.affordable && secondsToAfford(best, view) <= WAIT_LIMIT_S) return null
+
+        for (let i = 0; i < affordable.length; i++) {
+            const pick = affordable[i]
+            const worth = n => {
+                const gain =
+                    pick.scoredCps * n * (crossesThreshold(pick.owned, n) ? 1 / THRESHOLD_DISCOUNT : 1)
+                return reserve.worthSpending(bank, view.cookies, sumPrice(pick.price, n), gain)
+            }
+            const runnerUp = affordable[i + 1] ? affordable[i + 1].payback : Infinity
+            const amount = [chooseAmount(pick, runnerUp, view.cookies), 10, 1].find(
+                (n, at, all) => n <= all[0] && worth(n)
+            )
+            if (!amount) continue
+            // the ordinary path says the same thing with a better reason attached
+            if (pick === best && amount === chooseAmount(pick, runnerUp, view.cookies)) return null
+            const tier = crossesThreshold(pick.owned, amount) ? ', crosses tier' : ''
+            return {
+                action: 'buyBuilding',
+                target: pick,
+                amount,
+                payback: pick.payback,
+                measured: true,
+                reason: `${pick.name} x${amount}${tier}, spending past the reserve`
+            }
+        }
+        return wait(best, 'banking for Lucky')
+    }
+
     //! decide
     // Everything competes on payback. Upgrades no longer jump the queue simply for
     // being cheap: an upgrade is bought when it genuinely pays back faster than the
@@ -332,9 +393,15 @@ export const api = (function () {
     function decide(view) {
         const upgrades = scoreUpgrades(view)
         const buildings = rankBuildings(view.buildings).filter(b => Number.isFinite(b.payback))
+        const { reserve } = window.Alakazam.strategy
+        const bank = view.reserve || null
 
-        // upgrades first, cheapest first, always: see the note at the top of the file
-        const nextUpgrade = upgrades.find(u => u.affordable) || null
+        // upgrades first, cheapest first: see the note at the top of the file. The
+        // one thing that holds an upgrade back is a bank that is earning more from
+        // golden cookies than the upgrade would add: see strategy/reserve.js
+        const inReach = upgrades.filter(u => u.affordable)
+        const nextUpgrade =
+            inReach.find(u => reserve.worthSpending(bank, view.cookies, u.price, u.deltaCps)) || null
         const bestBuilding = buildings.length > 0 ? buildings[0] : null
 
         // `payback` is carried as a number rather than written into the reason.
@@ -362,6 +429,11 @@ export const api = (function () {
                 measured: false,
                 reason: 'nothing scorable yet'
             }
+        }
+
+        if (bank) {
+            const banked = saveOrSpend(view, bank, buildings, inReach)
+            if (banked) return banked
         }
 
         if (bestBuilding.affordable) {

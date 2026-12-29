@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const { boot, sleep } = require('./harness')
+const { El } = require('./dom')
 const fx = require('./fixtures')
 const { clock } = require('./clock')
 
@@ -1480,3 +1481,19 @@ test('an owned slot the save calls empty is filled rather than skipped', async (
     )
     assert.equal(state.permanents['Permanent upgrade slot I'], 'Kitten admins')
 })
+
+for (const enabled of [true, false]) {
+    test(`Chocolate egg is ${enabled ? 'bought before' : 'left alone when it cannot be afforded and'} the loans`, async () => {
+        const h = banker()
+        await h.A.store.ready('t')
+        const egg = new El('div', { class: `crate upgrade${enabled ? ' enabled' : ''}` })
+        egg.setAttribute('data-id', '227')
+        let loansWhenBought = null
+        egg.addEventListener('click', () => (loansWhenBought = h.game.state.loansTaken.length))
+        h.game.doc.getElementById('upgrades').append(egg)
+        await h.A.registry.get('ascend').setup()
+        await turn(h, 3)
+        assert.equal(loansWhenBought, enabled ? 0 : null)
+        assert.ok(h.game.state.loansTaken.length > 0)
+    })
+}
