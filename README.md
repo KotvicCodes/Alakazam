@@ -307,11 +307,12 @@ chains pay out of the bank link by link.
   every slot a tier, and that is the one place the two minigames meet.
 - **Godzamok**: with the Spirit of Ruin in the temple, every building sold adds up to
   one percent to clicking for ten seconds. So the cheap buildings are sold in full
-  hundreds and bought straight back each time the bonus runs out, as long as the clicks
-  bring in at least twice what that costs and the bank covers it twenty times over.
-  During a Click frenzy or Dragonflight it sells again and again, because sales within
-  the same ten seconds add up. Cursors, grandmas and buildings with a minigame are never
-  sold, and nothing is while your own pointer is in the store. The pantheon knows what
+  hundreds, or in tens where there are fewer than a hundred, and bought straight back
+  each time the bonus runs out, as long as the clicks bring in at least twice what that
+  costs and the bank covers it twenty times over. During a Click frenzy or Dragonflight
+  it sells again and again, because sales within the same ten seconds add up. Cursors,
+  grandmas and buildings with a minigame are never sold, and no sale starts within five
+  seconds of your own pointer moving or clicking in the store. The pantheon knows what
   this earns and slots the spirit when it beats the others.
 - **Golden cookies** — clicked immediately. Wrath cookies are held off while a
   combo is running, so a Clot or a Ruin cannot end it. Long buffs that are not a
