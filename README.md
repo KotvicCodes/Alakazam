@@ -195,6 +195,7 @@ registers itself, so adding one is a file and a manifest line.
 - `src/act/ascend.js` — the ascension screen. Confirms a prompt only when the
   prompt names itself in the DOM, because every confirmation in the game, up to
   and including "Really wipe save", is the same `#promptOption0`.
+- `src/act/santa.js`: Santa's tab and his Evolve button.
 - `src/act/wrinklers.js`: finds wrinklers on the background canvas by position and
   colour, and clicks one only once the game shows its hand cursor over it.
 - `src/act/loans.js` — the bank's three loan slots, which nothing outside the
@@ -206,7 +207,7 @@ prestige, `src/strategy/dragon.js` for auras and `src/strategy/pantheon.js` for
 spirits. All pure functions over measured data, and the last two return the terms
 behind every score so the reasoning can be printed rather than trusted.
 
-**Modules** — `src/modules/*`: autoclick, shimmers, wrinklers, purchase, lumps,
+**Modules** — `src/modules/*`: autoclick, shimmers, wrinklers, seasons, purchase, lumps,
 grimoire, pantheon, dragon, garden, market, achievements, ascend, clones, gifts. Plus
 `src/hud.js`.
 
@@ -281,6 +282,10 @@ chains pay out of the bank link by link.
 - **Wrinklers**: lets a full set feed, then pops it once it holds enough to be worth
   the empty slots, and always before an ascension. Shiny ones return three times as
   much and are kept until the run ends. Also earns Wrinkler poker.
+- **Seasons**: with the heavenly upgrade "Season switcher", visits Valentine's Day,
+  Christmas, Easter and, on a run with wrinklers, Halloween for the upgrades hidden
+  in them, and trains Santa. Then it stays in Christmas for the reindeer. Without the
+  switcher it still trains Santa whenever Christmas comes round.
 - **Grimoire** — models magic capacity and regeneration from the game's own
   formulas, and casts Force the Hand of Fate knowing what it will conjure. The game
   seeds every cast with the run's seed and the number of spells ever cast, both of

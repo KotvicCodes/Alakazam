@@ -22,10 +22,14 @@ export const api = (function () {
         ascend: 'Ascension',
         clones: 'Clone look',
         gifts: 'Gift codes',
+        seasons: 'Seasons & Santa',
         hud: 'In-page HUD'
     }
     const GROUPS = [
-        { label: 'Clicking & buying', keys: ['autoclick', 'shimmers', 'wrinklers', 'purchase'] },
+        {
+            label: 'Clicking & buying',
+            keys: ['autoclick', 'shimmers', 'wrinklers', 'seasons', 'purchase']
+        },
         {
             label: 'Minigames & resources',
             keys: ['lumps', 'grimoire', 'pantheon', 'dragon', 'garden', 'marketTrading']

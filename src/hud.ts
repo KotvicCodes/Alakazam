@@ -395,6 +395,13 @@ export const api = (function () {
             if (debug.wrinklers.unreadable) row('advice', 'pop them by hand', true)
         }
 
+        if (debug.seasons && (debug.seasons.season || debug.seasons.santa !== null)) {
+            section('season')
+            row('now', debug.seasons.season || 'none')
+            if (debug.seasons.missing > 0) row('left to find', debug.seasons.missing)
+            if (debug.seasons.santa !== null) row('santa', `${debug.seasons.santa}/14`)
+        }
+
         if (debug.achievements && debug.achievements.known > 0) {
             section('achievements')
             row('unlocked', `${debug.achievements.won}/${debug.achievements.known}`)

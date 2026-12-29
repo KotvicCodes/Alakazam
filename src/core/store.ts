@@ -14,6 +14,7 @@ export const api = (function () {
         autoclick: true,
         shimmers: true,
         wrinklers: true,
+        seasons: true,
         purchase: true,
         lumps: true,
         grimoire: true,
