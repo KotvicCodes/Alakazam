@@ -135,27 +135,68 @@ test('production is read whole while wrinklers are eating from it', async ({
     expect(Math.abs(gross / actual - 1)).toBeLessThan(0.02)
 })
 
-test('a wrinkler the save has not heard of is counted', async ({ game }: Record<string, any>) => {
+test('wrinklers the save has not heard of are counted', async ({ game }: Record<string, any>) => {
     await game.evaluate(() => {
         Game.season = Game.baseSeason = ''
         Game.Objects.Cursor.amount = 200
         Game.CalculateGains()
     })
     await publish(game)
+    const settled = () =>
+        game.waitForFunction(() => {
+            const shown = Alakazam.live.readGlobals().cps
+            return Math.abs(shown / (Game.cookiesPs * (1 - Game.cpsSucked)) - 1) < 0.01
+        })
+    const error = () =>
+        game.evaluate(() => {
+            const shown = Alakazam.live.readGlobals().cps
+            return Math.abs(Alakazam.income.grossCps(shown) / Game.cookiesPs - 1)
+        })
+    const latch = count =>
+        game.evaluate(count => {
+            for (const wrinkler of Game.wrinklers.slice(0, count)) {
+                wrinkler.phase = 2
+                wrinkler.close = 1
+                wrinkler.hp = 3
+            }
+            Game.CalculateGains()
+        }, count)
+    await settled()
+    expect(await error()).toBeLessThan(0.02)
+    for (const count of [1, 3, 9]) {
+        await latch(count)
+        await settled()
+        expect(await error()).toBeLessThan(0.02)
+    }
+    // what a buff changes is not mistaken for another one
+    for (const change of [
+        () => void Game.gainBuff('frenzy', 77, 7),
+        () => Game.killBuff('Frenzy'),
+        () => void Game.gainBuff('clot', 66, 0.5)
+    ]) {
+        await game.evaluate(change)
+        await game.evaluate(() => Game.CalculateGains())
+        await settled()
+        expect(await error()).toBeLessThan(0.02)
+    }
+    // nor is one that has ended while the counter has yet to be redrawn
     await game.evaluate(() => {
-        const [wrinkler] = Game.wrinklers
-        wrinkler.phase = 2
-        wrinkler.close = 1
-        wrinkler.hp = 3
+        Game.killBuff('Clot')
+        Game.gainBuff('frenzy', 77, 7)
         Game.CalculateGains()
     })
-    await game.waitForFunction(() =>
-        document.getElementById('cookiesPerSecond').classList.contains('wrinkled')
-    )
-    const error = await game.evaluate(
-        () => Alakazam.income.grossCps(Alakazam.live.readGlobals().cps) / Game.cookiesPs - 1
-    )
-    expect(Math.abs(error)).toBeLessThan(0.02)
+    await settled()
+    await error()
+    await game.evaluate(() => {
+        document.querySelectorAll('#buffs .buff').forEach(b => b.remove())
+        Alakazam.income.grossCps(1)
+        Game.killBuff('Frenzy')
+        Game.CalculateGains()
+    })
+    await settled()
+    expect(await error()).toBeLessThan(0.02)
+    await publish(game)
+    expect(await error()).toBeLessThan(0.02)
 })
 
 test('every crop on its last tick is taken in one pass', async ({ game }: Record<string, any>) => {
