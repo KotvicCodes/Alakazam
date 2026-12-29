@@ -163,16 +163,31 @@ export const api = (function () {
 
     const DRAGON_GUTS = 21
 
+    // the counter follows a buff a frame or more behind
     const BUFF_LAG_MS = 1000
+    // how closely a fall of the counter has to fit a whole number of wrinklers
+    const FIT = 0.005
+    const MOST_WRINKLERS = 14
 
-    // how much larger production is than what the counter shows, and what the counter
-    // looked like when that was worked out
-    let withered = { whole: 1, shown: 0, buffs: '', buffsAt: 0, revision: null }
+    // how many are eating, and what the page looked like when that was worked out
+    const unwithered = { count: 0, shown: 0, owned: 0, buffs: '', buffsAt: 0, revision: null }
+    let withered = { ...unwithered }
+
+    //* latched
+    // How many are eating now that the counter has fallen from one figure to another, if
+    // that is what happened: each takes the same share, so only certain falls will do.
+    function latched(count, bite, fall) {
+        const left = 1 - count * bite
+        const now = Math.round((1 - left * fall) / bite)
+        if (now <= count || now > MOST_WRINKLERS || now * bite >= 1) return count
+        return Math.abs((left * fall) / (1 - now * bite) - 1) < FIT ? now : count
+    }
 
     //* watchWithered
     // The save says how many wrinklers are eating, up to a minute late, and the counter
-    // only that some are. But production itself does not go down between two saves, so
-    // when the counter does and no buff came or went, another one has latched on.
+    // only that some are. In between, one more shows as a fall of the counter that no
+    // buff and no building sold accounts for. Returns how much larger production is than
+    // what the counter shows.
     function watchWithered() {
         const now = Date.now()
         const shown = live.readGlobals().cps || 0
@@ -180,24 +195,24 @@ export const api = (function () {
             .readBuffs()
             .map(b => b.id)
             .join()
+        const owned = live.readProducts().reduce((n, p) => n + (p.owned > 0 ? p.owned : 0), 0)
         const { revision } = save.stats()
-        const eating = document.getElementById('cookiesPerSecond')?.classList.contains('wrinkled')
+        const { wrinklersNumber = 0, dragonAura, dragonAura2 } = save.get()?.scalars || {}
+        const guts = dragonAura === DRAGON_GUTS || dragonAura2 === DRAGON_GUTS
+        const bite = WRINKLER_BITE * (guts ? 1.2 : 1)
         const buffsAt = running === withered.buffs ? withered.buffsAt : now
-        let whole = 1
-        if (eating) {
-            const { wrinklersNumber = 0, dragonAura, dragonAura2 } = save.get()?.scalars || {}
-            const guts = dragonAura === DRAGON_GUTS || dragonAura2 === DRAGON_GUTS
-            const bite = WRINKLER_BITE * (guts ? 1.2 : 1)
-            const count = revision === withered.revision ? 1 : Math.max(1, wrinklersNumber)
-            whole = count * bite < 1 ? 1 / (1 - count * bite) : 1
-            if (revision === withered.revision) {
-                // the counter follows a buff a frame or more behind
-                const fell = now - buffsAt > BUFF_LAG_MS && shown > 0 && shown < withered.shown
-                whole = Math.max(whole, withered.whole * (fell ? withered.shown / shown : 1))
-            }
+        const before = withered
+
+        let count = 0
+        if (document.getElementById('cookiesPerSecond')?.classList.contains('wrinkled')) {
+            count = revision === before.revision ? before.count : wrinklersNumber
+            const settled = now - buffsAt > BUFF_LAG_MS && owned >= before.owned
+            if (revision === before.revision && settled && before.shown > 0)
+                count = latched(count, bite, shown / before.shown)
+            count = Math.max(1, count)
         }
-        withered = { whole, shown, buffs: running, buffsAt, revision }
-        return whole
+        withered = { count, shown, owned, buffs: running, buffsAt, revision }
+        return count * bite < 1 ? 1 / (1 - count * bite) : 1
     }
 
     //* grossCps
@@ -255,7 +270,7 @@ export const api = (function () {
         meanCps = baseCps = buffedCps = buffedShare = goldensOnScreen = windfallCps = 0
         samples = lastAt = producedSinceSave = saveWindowMs = 0
         earnedAtSave = lastRevision = lastRunId = null
-        withered = { whole: 1, shown: 0, buffs: '', buffsAt: 0, revision: null }
+        withered = { ...unwithered }
     }
 
     registry.register({ reset, name: 'income', interval: TICK_MS, setting: 'enabled', tick })
