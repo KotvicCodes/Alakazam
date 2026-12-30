@@ -42,6 +42,9 @@ export const api = (function () {
     // clicks need two autosaves, which are a minute apart
     const MEASURE_MS = 5 * 60 * 1000
 
+    // how long a drag waits for a trade in the store to finish
+    const STORE_MS = 5000
+
     let emptySince = 0
     let lastActionAt = 0
     let lastLogged = ''
@@ -127,6 +130,20 @@ export const api = (function () {
         }
     }
 
+    //* claimStore
+    // A trade cut short still puts the store's buttons back, and those clicks are let
+    // through whoever has the page to themselves. So it has to be over first, and none
+    // may start.
+    async function claimStore() {
+        const { safety } = window.Alakazam
+        const deadline = Date.now() + STORE_MS
+        for (;;) {
+            const lease = safety.acquire('store', 'pantheon')
+            if (lease || Date.now() >= deadline) return lease
+            await safety.wait('pantheon', 25)
+        }
+    }
+
     //* slot
     // drag a spirit onto a slot. the spirit's handle is #templeGodDrag<id> and the
     // slots are #templeSlot0/1/2, diamond through jade.
@@ -135,6 +152,16 @@ export const api = (function () {
     // document, and every click on the big cookie ends in one. So nothing else may
     // click until the spirit has landed.
     async function slot(godId, slotIndex) {
+        const trades = await claimStore()
+        if (!trades) return false
+        try {
+            return await dragInto(godId, slotIndex)
+        } finally {
+            trades.release()
+        }
+    }
+
+    async function dragInto(godId, slotIndex) {
         const source = document.getElementById('templeGodDrag' + godId)
         const target = document.getElementById('templeSlot' + slotIndex)
         if (!source || !target) {

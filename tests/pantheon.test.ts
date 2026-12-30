@@ -226,6 +226,36 @@ test('the temple is dragged, not clicked', async () => {
     assert.equal(drag.events.indexOf('click'), -1)
 })
 
+test('a spirit is not dragged while the store is taken, and the store is given back', async () => {
+    const { El } = require('./dom')
+    const h = await ready(pantheonBoot({ slots: [-1, -1, -1] }))
+    const spirit = new El('div', { id: 'templeGodDrag' + JEREMY })
+    h.game.doc.body.append(spirit, new El('div', { id: 'templeSlot0' }))
+    const trade = h.A.safety.acquire('store', 'purchase')
+    const slotting = h.A.pantheon.slot(JEREMY, 0)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(spirit.events.includes('mousedown'), false)
+    trade.release()
+    assert.equal(await slotting, true)
+    assert.ok(h.A.safety.acquire('store', 'purchase'), 'the store is free again')
+})
+
+test('a store that never comes free leaves the temple alone', async () => {
+    const { El } = require('./dom')
+    const h = await ready(pantheonBoot({ slots: [-1, -1, -1] }))
+    const spirit = new El('div', { id: 'templeGodDrag' + JEREMY })
+    h.game.doc.body.append(spirit, new El('div', { id: 'templeSlot0' }))
+    let now = Date.now()
+    h.ctx.Date = class extends Date {
+        static now() {
+            return (now += 1000)
+        }
+    }
+    h.A.safety.acquire('store', 'purchase')
+    assert.equal(await h.A.pantheon.slot(JEREMY, 0), false)
+    assert.equal(spirit.events.includes('mousedown'), false)
+})
+
 test('missing temple controls are reported rather than dragged at', async () => {
     const h = await ready(pantheonBoot({ slots: [-1, -1, -1] }))
     assert.equal(await h.A.pantheon.slot(JEREMY, 0), false)

@@ -44,6 +44,30 @@ for (const open of [true, false]) {
     })
 }
 
+test('slots a spirit while a trade is putting the store back', async ({ game }: Record<string, any>) => {
+    await minigame(game, 'Temple')
+    const result = await game.evaluate(async god => {
+        Game.Objects.Temple.minigame.swaps = 3
+        Alakazam.store.setSetting('enabled', true)
+        document.getElementById('storeBulk100').click()
+        // the store takes a while to redraw, so that the trade is still waiting for it
+        // when the drag begins, and gives up in the middle of it
+        const redraw = Game.RefreshStore
+        Game.RefreshStore = () => setTimeout(() => redraw.call(Game), 200)
+        const trade = Alakazam.act.store.withBulk('buy', 1, () => null, null)
+        while (Game.buyBulk !== 1) await new Promise(resolve => setTimeout(resolve, 5))
+        const slotted = await Alakazam.pantheon.slot(god, 0)
+        await trade
+        return {
+            slotted,
+            slot: Game.Objects.Temple.minigame.slot[0],
+            swaps: Game.Objects.Temple.minigame.swaps,
+            amount: Game.buyBulk
+        }
+    }, JEREMY)
+    expect(result).toEqual({ slotted: true, slot: JEREMY, swaps: 2, amount: 100 })
+})
+
 test('sets up an empty temple by itself', async ({ game }: Record<string, any>) => {
     await minigame(game, 'Temple')
     await game.evaluate(() => {
