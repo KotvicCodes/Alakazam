@@ -24,8 +24,9 @@ export const api = (function () {
     //* the multiplier
     // Click frenzy, Dragonflight and Godzamok multiply every click while they run, and
     // the saved totals only know the sum. So the clicks are counted here too, once as
-    // they are and once multiplied, and averaged over the same saves with the same
-    // weights. Dividing one by the other leaves what clicks earn on their own. It has
+    // they are and once multiplied. Between two saves one divided by the other is the
+    // share that clicks earned on their own, and it is taken out before anything is
+    // averaged, since a click is not worth the same from one save to the next. It has
     // to be clicks and not time: a bonus nobody clicked through multiplied nothing.
     // `boost` is the part of the multiplier that Godzamok is responsible for, and
     // `unboosted` the clicks multiplied by all the rest.
@@ -35,9 +36,10 @@ export const api = (function () {
     let counted = 0
     let multiplied = 0
     let unboosted = 0
-    let countedRate = 0
-    let multipliedRate = 0
-    let unboostedRate = 0
+    let plainShare = 1
+    let unboostedShare = 1
+    let plainIncome = 0
+    let unboostedIncome = 0
 
     function record(count) {
         if (!Number.isFinite(count) || count <= 0) return
@@ -67,7 +69,8 @@ export const api = (function () {
         reason = why
         allowEstimate = estimate
         unsettled = counted = multiplied = unboosted = 0
-        countedRate = multipliedRate = unboostedRate = 0
+        plainShare = unboostedShare = 1
+        plainIncome = unboostedIncome = 0
     }
 
     //* setMultiplier
@@ -151,21 +154,21 @@ export const api = (function () {
         }
         const first = samples === 0
         settleMultiplier()
-        const fresh = first || gainedCookies === 0
-        // clicks that were saved but not seen here say nothing about the multiplier
-        if (fresh || counted > 0) {
-            const average = (rate, sum) => (fresh ? sum / seconds : blend(rate, sum / seconds))
-            countedRate = average(countedRate, counted)
-            multipliedRate = average(multipliedRate, multiplied)
-            unboostedRate = average(unboostedRate, unboosted)
+        // clicks that were saved but not seen here say nothing about the multiplier, and
+        // the shares from before stand
+        if (multiplied > 0) {
+            plainShare = counted / multiplied
+            unboostedShare = unboosted / multiplied
         }
         counted = multiplied = unboosted = 0
         // A newly saved zero interval proves inactivity. Clear the old combo
         // immediately; zero is a measured value and must not select a fallback.
-        income =
-            first || gainedCookies === 0
-                ? gainedCookies / seconds
-                : blend(income, gainedCookies / seconds)
+        const gained = gainedCookies / seconds
+        const average = (current, sample) =>
+            first || gainedCookies === 0 ? sample : blend(current, sample)
+        income = average(income, gained)
+        plainIncome = average(plainIncome, gained * plainShare)
+        unboostedIncome = average(unboostedIncome, gained * unboostedShare)
         rate = first || gainedClicks === 0 ? gainedClicks / seconds : blend(rate, gainedClicks / seconds)
         perClick = gainedClicks > 0 ? gainedCookies / gainedClicks : NaN
         samples++
@@ -196,14 +199,14 @@ export const api = (function () {
     //* plainClickCps
     // the same without anything that multiplied it
     function plainClickCps() {
-        return multipliedRate > 0 ? (income * countedRate) / multipliedRate : income
+        return plainIncome
     }
 
     //* unboostedClickCps
     // the same without what Godzamok added, but with the click buffs of the game. It is
     // read off the measurement, so it holds for as long as an old bonus is still in there
     function unboostedClickCps() {
-        return multipliedRate > 0 ? (income * unboostedRate) / multipliedRate : income
+        return unboostedIncome
     }
 
     function estimatedRate() {
