@@ -16,6 +16,7 @@ export const api = (function () {
         grimoire: 'Grimoire',
         pantheon: 'Pantheon',
         ruin: 'Godzamok combos',
+        goldenSwitch: 'Golden switch combos',
         dragon: 'Dragon',
         garden: 'Garden',
         achievements: 'Achievements',
@@ -33,7 +34,16 @@ export const api = (function () {
         },
         {
             label: 'Minigames & resources',
-            keys: ['lumps', 'grimoire', 'pantheon', 'ruin', 'dragon', 'garden', 'marketTrading']
+            keys: [
+                'lumps',
+                'grimoire',
+                'pantheon',
+                'ruin',
+                'goldenSwitch',
+                'dragon',
+                'garden',
+                'marketTrading'
+            ]
         },
         { label: 'Progress & appearance', keys: ['achievements', 'ascend', 'clones', 'gifts'] },
         { label: 'Display', keys: ['hud'] }

@@ -12,6 +12,8 @@ export const api = (function () {
     const { catalog, registry } = window.Alakazam
 
     const TICK_MS = 500
+    // how long a buff without a name goes before anything else that needs the pointer
+    const NAMING_MS = 3000
 
     // the pie timer sprite sheet: 144 frames laid out 18 to a row, 48px cells
     const TIMER_COLUMNS = 18
@@ -31,6 +33,7 @@ export const api = (function () {
     // node identity avoids reusing cached names when a reset reuses buff0, and
     // allows old instances to be collected after removal.
     const names = new WeakMap()
+    const seenAt = new WeakMap<Element, number>()
 
     // The game adds a buff by writing the whole list again, which replaces the nodes of
     // all the others. A node that takes the place of one with the same id in that same
@@ -195,6 +198,19 @@ export const api = (function () {
     }
 
     //! Naming
+
+    //* naming
+    // whether a buff is waiting for the pointer to be read. Only while it is new: one
+    // that has no readable name must not keep everything else waiting for good.
+    function naming() {
+        const now = Date.now()
+        return elements().some(el => {
+            if (nameOf(el)) return false
+            if (!seenAt.has(el)) seenAt.set(el, now)
+            return now - seenAt.get(el) < NAMING_MS
+        })
+    }
+
     // one hover per buff that has never been seen, behind the catalog's mutex
 
     async function identify() {
@@ -203,8 +219,7 @@ export const api = (function () {
             const tip = await catalog.readTooltip(el, window.Alakazam.safety.scope('buffs'))
             // the lock is held elsewhere, or the tooltip has not drawn: try again
             if (!tip) return
-            const name = tip.name || (tip.text || '').split('\n')[0].trim()
-            if (name) names.set(el, name)
+            if (tip.heading) names.set(el, tip.heading)
             // one per tick keeps this off the critical path; buffs are few and
             // last long enough that there is no hurry
             return
@@ -233,7 +248,8 @@ export const api = (function () {
         progressOf,
         blocksAscension,
         hasSpellComboBuff,
-        guardStatus
+        guardStatus,
+        naming
     }
 })()
 window.Alakazam.buffs = api

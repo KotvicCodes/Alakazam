@@ -401,6 +401,13 @@ export const api = (function () {
             row('turned over', `${debug.ruin.sold} buildings`)
         }
 
+        const golden = window.Alakazam.goldenSwitch.state()
+        if (golden.mine || golden.uses > 0) {
+            section('golden switch')
+            row('now', golden.mine ? 'on for a combo' : golden.on ? 'on' : 'off')
+            row('combos', golden.uses)
+        }
+
         if (debug.seasons && (debug.seasons.season || debug.seasons.santa !== null)) {
             section('season')
             row('now', debug.seasons.season || 'none')

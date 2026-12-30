@@ -204,12 +204,13 @@ registers itself, so adding one is a file and a manifest line.
 **Decisions** — `src/strategy/score.js` for purchases,
 `src/strategy/reserve.js` for what the bank is worth unspent, `src/strategy/ascend.js`
 for prestige, `src/strategy/ruin.js` for what is cheap enough to sell to Godzamok,
+`src/strategy/switch.js` for when the golden switch pays,
 `src/strategy/dragon.js` for auras and `src/strategy/pantheon.js` for spirits. All pure
 functions over measured data, and the last two return the terms behind every score so
 the reasoning can be printed rather than trusted.
 
 **Modules** — `src/modules/*`: autoclick, shimmers, wrinklers, seasons, purchase, lumps,
-grimoire, pantheon, ruin, dragon, garden, market, achievements, ascend, clones, gifts. Plus
+grimoire, pantheon, ruin, switch, dragon, garden, market, achievements, ascend, clones, gifts. Plus
 `src/hud.js`.
 
 ## Autobuy Strategy
@@ -317,6 +318,12 @@ chains pay out of the bank link by link.
   grandmas and buildings with a minigame are never sold, and no sale starts within five
   seconds of your own pointer moving or clicking in the store. The pantheon knows what
   this earns and slots the spirit when it beats the others.
+- **Golden switch**: with the heavenly upgrade of that name, turned on for a Click
+  frenzy or Dragonflight and off again once the combo is over. It adds half to
+  production, more with Residual luck, and clicks follow. Both ways cost an hour of
+  production, so it first watches how fast the bank fills for a moment and only pays when the rest
+  of the combo returns one and a half times that. A switch you turned on yourself is
+  left alone.
 - **Golden cookies** — clicked immediately. Wrath cookies are held off while a
   combo is running, so a Clot or a Ruin cannot end it. Long buffs that are not a
   combo, such as Sugar blessing, do not hold them off. One conjured by a spell cast

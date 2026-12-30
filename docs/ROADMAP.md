@@ -94,14 +94,17 @@ stacked at once and then clicked into.
 
 The stack, roughly in the order it is assembled:
 1. Wait for a natural production buff (Frenzy, or better, a Building Special).
-2. Turn on the Golden Switch, then take the loans.
+2. Take the loans.
 3. Cast Force the Hand of Fate for the Click Frenzy lined up in it (built, item 6).
 4. Switch the dragon's auras to production ones.
 5. Sell the cheap buildings for Godzamok's click bonus and buy them back (built,
    `strategy/ruin.ts` and `modules/ruin.ts`, v1.4.8). That runs all the time and not
    only in a combo, because it pays for itself without one. Sales inside the same
    ten seconds add up, so it repeats them during a Click frenzy.
-6. Click for the duration.
+6. Turn on the Golden Switch once the clicks are multiplied, and off again after
+   (built, `strategy/switch.ts` and `modules/switch.ts`, v1.4.11). It is decided on
+   how fast the bank fills in the first second, so it needs no model of the rest.
+7. Click for the duration.
 
 **What Alakazam already has.** Buff detection by name in `measure/live.js`, spell
 casting and cost modelling in `modules/grimoire.js`, bulk selling and a guaranteed
@@ -254,9 +257,8 @@ purchased last playthrough", and after the reset there is no last playthrough.
   what is missing is not clicking one too early, since chain payouts scale with
   how long the chain has run.
 - ~~**Sugar Frenzy.**~~ Built in `modules/lumps.ts`, v1.4.10. It costs one lump.
-- **Golden Switch and Shimmering Veil.** Late-game toggles trading golden cookies
-  or clicks for flat production. Correct for idle play, wrong during a combo, so
-  they belong to the combo orchestrator.
+- **Shimmering Veil.** A late-game toggle that trades clicks for flat production.
+  Right for idle play, and broken by the first click of the autoclicker.
 - **Milk and kittens.** Kitten upgrades scale with milk, which scales with
   achievements. Currently handled by a fixed estimate in the upgrade scorer; a
   real model would read the milk level and compute the actual delta.

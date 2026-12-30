@@ -84,7 +84,9 @@ export const api = (function () {
     // screen has got round to showing.
     function buildView(bank) {
         const globals = live.readGlobals()
-        const balance = Number.isFinite(bank) ? Math.min(bank, globals.cookies) : globals.cookies
+        const left = Number.isFinite(bank) ? Math.min(bank, globals.cookies) : globals.cookies
+        // what turning the golden switch off again costs is spoken for
+        const balance = left - window.Alakazam.goldenSwitch.holding()
 
         const buildings = act.store.unitProducts().map(p => {
             const record = save.building(p.index)
@@ -169,6 +171,7 @@ export const api = (function () {
         const baseCps = income.grossCps(distorted ? measured.baseCps : cps)
         return window.Alakazam.strategy.reserve.model({
             upgrades: s.upgrades,
+            goldensOff: window.Alakazam.goldenSwitch.goldensOff(),
             elderWrath: s.scalars.elderWrath,
             baseCps,
             incomeMult: measured.measured ? 1 + measured.goldenCps / Math.max(1, measured.baseCps) : 1
@@ -230,6 +233,8 @@ export const api = (function () {
         try {
             if (!lease.valid() || catalog.purchaseSafety() || !inBuyAllWindow()) return false
             if (Date.now() - lastBuyAllAt < BUY_ALL_EVERY_MS) return false
+            // the button does not know that some of the bank is spoken for
+            if (window.Alakazam.goldenSwitch.holding() > 0) return false
             const button = document.getElementById('storeBuyAllButton')
             if (!button) return false
             lastBuyAllAt = Date.now()
@@ -278,7 +283,7 @@ export const api = (function () {
 
             if (decision.action === 'buyBuilding') {
                 const amount = decision.amount || 1
-                const result = await act.store.buy(decision.target, amount, balance, lease)
+                const result = await act.store.buy(decision.target, amount, view.cookies, lease)
                 if (!result.bought) {
                     // the rendered bulk price came in over budget: our estimate was
                     // optimistic. stop here rather than retrying the same number.
@@ -310,13 +315,14 @@ export const api = (function () {
         // ends the chain. Which golden cookies start one cannot be told apart in
         // every language, so every click gets the same short pause.
         const chainPossible = () => Date.now() - window.Alakazam.shimmers.lastGoldenAt() < CHAIN_GRACE_MS
-        if (chainPossible()) return
+        const { claiming } = window.Alakazam.goldenSwitch
+        if (chainPossible() || claiming()) return
         const lease = window.Alakazam.transactions.acquire('purchase')
         if (!lease) return
-        // the click may also land while a purchase is waiting for the store to redraw,
-        // so whatever is checked before spending checks this as well
+        // either may also come up while a purchase is waiting for the store to redraw,
+        // so whatever is checked before spending checks them as well
         const held = lease.valid
-        lease.valid = () => held() && !chainPossible()
+        lease.valid = () => held() && !chainPossible() && !claiming()
         try {
             await act.store.withBulk('buy', 1, () => drain(ctx, lease), lease)
         } finally {
