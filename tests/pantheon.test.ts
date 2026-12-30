@@ -262,6 +262,44 @@ test('an empty temple keeps its swaps until there is something to go by', async 
     assert.equal(filled(), 3)
 })
 
+for (const [when, again] of <[string, (h: any, mod: any) => Promise<void>][]>[
+    [
+        'the temple was in use in between',
+        async (h, mod) => {
+            const read = h.A.save.minigame
+            h.A.save.minigame = name => ({ ...read(name), slots: [JEREMY, -1, -1] })
+            await mod.tick()
+            h.A.save.minigame = read
+        }
+    ],
+    ['a new run began', async (h, mod) => mod.reset()]
+]) {
+    test(`an empty temple waits for measurements again after ${when}`, async () => {
+        const { El } = require('./dom')
+        const h = await ready(pantheonBoot({ slots: [-1, -1, -1], swaps: 3 }))
+        for (let id = 0; id < 11; id++)
+            h.game.doc.body.append(new El('div', { id: 'templeGodDrag' + id }))
+        const sockets = [0, 1, 2].map(i => new El('div', { id: 'templeSlot' + i }))
+        h.game.doc.body.append(...sockets)
+        const filled = () => sockets.filter(socket => socket.events.includes('mouseup')).length
+        let now = Date.now()
+        h.ctx.Date = class extends Date {
+            static now() {
+                return now
+            }
+        }
+        const mod = h.A.registry.get('pantheon')
+        await mod.tick()
+        await again(h, mod)
+        now += 6 * 60 * 1000
+        await mod.tick()
+        assert.equal(filled(), 0)
+        now += 6 * 60 * 1000
+        await mod.tick()
+        assert.equal(filled(), 3)
+    })
+}
+
 test('failed slot when temple DOM is missing does not start the settle cooldown', async () => {
     const { El } = require('./dom')
     const h = await settle(await ready(pantheonBoot({ slots: [-1, -1, -1], swaps: 3 })))

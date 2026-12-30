@@ -207,6 +207,8 @@ export const api = (function () {
         window.__alakazam.pantheon = s
         logOccasionally(s)
 
+        const empty = s.current.every(god => god === -1)
+        if (!empty) emptySince = 0
         if (s.wrong.length === 0) return
         // give the last change time to show up in the save before deciding anything
         // else is wrong
@@ -215,11 +217,10 @@ export const api = (function () {
         // Setting up an empty pantheon is what the three starting swaps are for. They take
         // a day to come back, so the preset only gets them when the measurements that
         // would pick something better are not coming.
-        if (s.current.every(god => god === -1) && s.swaps >= 3) {
+        if (empty && s.swaps >= 3) {
             emptySince = emptySince || Date.now()
             const measured = s.settled && window.Alakazam.clicks.measured()
             if (!measured && Date.now() - emptySince < MEASURE_MS) return
-            emptySince = 0
             for (let i = 0; i < 3; i++) {
                 if (!(await slot(s.desired[i], i))) break
                 lastActionAt = Date.now()
@@ -282,7 +283,12 @@ export const api = (function () {
         return s
     }
 
-    registry.register({ name: 'pantheon', interval: INTERVAL_MS, tick })
+    // a new run starts with an empty temple, and with nothing measured
+    function reset() {
+        emptySince = 0
+    }
+
+    registry.register({ name: 'pantheon', interval: INTERVAL_MS, reset, tick })
 
     return { state, wanted, slot, scoringState, explain }
 })()
