@@ -265,6 +265,9 @@ chains pay out of the bank link by link.
   a save with all of them has lost the lump by hour 21. Spends them on the four
   minigame unlocks first, then the garden's full plot, then click levels, and
   banks a hundred for the production bonus.
+- **Sugar frenzy**: with the heavenly upgrade "Sugar craving", triples production for an
+  hour once per run for a single lump, half an hour in and once the four minigames are
+  unlocked.
 - **After an ascension** — for the first five minutes of a new run the store is
   swept with the game's own "Buy all upgrades" button rather than picked through
   one upgrade at a time. A returning run buys back a whole run's worth of

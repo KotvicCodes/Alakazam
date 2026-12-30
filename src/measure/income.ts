@@ -51,6 +51,27 @@ export const api = (function () {
     let lastRevision = null
     let lastRunId = null
 
+    // Sugar frenzy triples production for an hour. That is the weather and no buff to
+    // average out: everything here is kept as the page shows it, and moved over in one go
+    // when the weather turns, as measure/clicks.js does. Production, clicks and lump sums
+    // follow each other, so they can be compared on either side of it.
+    let weather = 1
+    let weatherAt = 0
+    // when the save was written that the next one is compared with
+    let savedAt = 0
+
+    function follow(now) {
+        const next = buffs.background()
+        if (next === weather) return
+        const turn = next / weather
+        meanCps *= turn
+        baseCps *= turn
+        buffedCps *= turn
+        windfallCps *= turn
+        weather = next
+        weatherAt = now
+    }
+
     //* decay
     // an exponential moving average that respects how long it actually was since
     // the last sample, because a scheduler tick is not a promise about time.
@@ -69,6 +90,21 @@ export const api = (function () {
 
         const globals = live.readGlobals()
         const cps = Number.isFinite(globals.cps) ? globals.cps : 0
+        // what a buff without a name does to production is anyone's guess, so nothing is
+        // averaged until it has one. The cookies still come in.
+        const unnamed = buffs.unnamed()
+        if (!unnamed) {
+            follow(now)
+            average(cps, dt)
+        }
+
+        producedSinceSave += (cps * dt) / 1000
+        saveWindowMs += dt
+        watchWithered()
+        readWindfall(unnamed)
+    }
+
+    function average(cps, dt) {
         const buffed = buffs.hasProductionBuff()
         const shimmers = live.readShimmers().filter(s => !s.wrath).length
 
@@ -81,23 +117,24 @@ export const api = (function () {
         } else {
             baseCps = baseCps === 0 ? cps : decay(baseCps, cps, dt)
         }
+    }
 
-        producedSinceSave += (cps * dt) / 1000
-        saveWindowMs += dt
-        watchWithered()
-        readWindfall()
+    //* openWindow
+    // start counting towards the next save
+    function openWindow() {
+        producedSinceSave = saveWindowMs = 0
+        savedAt = save.stats().savedAt || 0
     }
 
     //* readWindfall
     // the part of the run's income that never passed through CpS. The save moves
     // about once a minute, which is exactly the cadence this wants: long enough for
     // the integral to be meaningful, short enough to follow the run.
-    function readWindfall() {
+    function readWindfall(unnamed) {
         if (!save.trusted()) {
             windfallCps = 0
             earnedAtSave = null
-            producedSinceSave = 0
-            saveWindowMs = 0
+            openWindow()
             return
         }
         const revision = save.stats().revision
@@ -107,11 +144,13 @@ export const api = (function () {
         if (!scalars || !Number.isFinite(scalars.cookiesEarned)) return
         const earned = scalars.cookiesEarned
 
-        // first read, or a new run: take a baseline and measure from there
-        if (earnedAtSave === null || earned < earnedAtSave) {
+        // First read, or a new run: take a baseline and measure from there. The same goes
+        // for a save that covers some of either weather, or perhaps does. That is rare
+        // enough to leave it out.
+        const mixed = unnamed || weatherAt > savedAt
+        if (earnedAtSave === null || earned < earnedAtSave || mixed) {
             earnedAtSave = earned
-            producedSinceSave = 0
-            saveWindowMs = 0
+            openWindow()
             return
         }
 
@@ -122,8 +161,7 @@ export const api = (function () {
             windfallCps = decay(windfallCps, Math.max(0, extra), saveWindowMs)
         }
         earnedAtSave = earned
-        producedSinceSave = 0
-        saveWindowMs = 0
+        openWindow()
     }
 
     //* stats
@@ -243,11 +281,9 @@ export const api = (function () {
         const products = live.readProducts()
 
         const grandmas = products.find(p => p.index === 1)
-        const grandmaCps = catalog.buildingCps(1)
+        const oneGrandma = catalog.buildingShare(1)
         const grandmaShare =
-            cps > 0 && grandmas && Number.isFinite(grandmaCps)
-                ? Math.min(1, (grandmaCps * (grandmas.owned || 0)) / cps)
-                : 0
+            grandmas && Number.isFinite(oneGrandma) ? Math.min(1, oneGrandma * (grandmas.owned || 0)) : 0
 
         // prestige releases 1% of base production per level, once the heavenly
         // upgrades that unlock it are owned. Assuming they are overstates this on a
@@ -278,7 +314,8 @@ export const api = (function () {
     // own, the same as buffs and clicks
     function reset() {
         meanCps = baseCps = buffedCps = buffedShare = goldensOnScreen = windfallCps = 0
-        samples = lastAt = producedSinceSave = saveWindowMs = 0
+        samples = lastAt = 0
+        openWindow()
         earnedAtSave = lastRevision = lastRunId = null
         withered = { ...unwithered }
     }

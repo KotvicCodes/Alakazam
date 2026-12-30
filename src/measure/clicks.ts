@@ -41,6 +41,14 @@ export const api = (function () {
     let plainIncome = 0
     let unboostedIncome = 0
 
+    // what Sugar frenzy does to production, and with it to clicks, whose cookies are nearly
+    // all a share of production. The averages are moved over when it begins or ends, as in
+    // measure/income.js, and a save only counts if one weather held for all of it.
+    let weather = 1
+    let weatherAt = 0
+    // a buff has no name yet, so it could be anything
+    let unsure = false
+
     function record(count) {
         if (!Number.isFinite(count) || count <= 0) return
         dispatched += count
@@ -80,6 +88,18 @@ export const api = (function () {
         const valid = value => (Number.isFinite(value) && value > 0 ? value : 1)
         boost = valid(ruin)
         multiplier = valid(others) * boost
+    }
+
+    function followWeather(now) {
+        const { buffs } = window.Alakazam
+        unsure = buffs.unnamed()
+        const next = unsure ? weather : buffs.background()
+        if (next === weather) return
+        income *= next / weather
+        plainIncome *= next / weather
+        unboostedIncome *= next / weather
+        weather = next
+        weatherAt = now
     }
 
     function settleMultiplier() {
@@ -154,6 +174,11 @@ export const api = (function () {
         }
         const first = samples === 0
         settleMultiplier()
+        if ((unsure || weatherAt > baseline.savedAt) && gainedCookies > 0) {
+            counted = multiplied = unboosted = 0
+            baseline = next
+            return
+        }
         // clicks that were saved but not seen here say nothing about the multiplier, and
         // the shares from before stand
         if (multiplied > 0) {
@@ -187,6 +212,7 @@ export const api = (function () {
 
     function tick() {
         const now = Date.now()
+        followWeather(now)
         sampleGameTotals(now)
         sampleDispatched(now)
         window.__alakazam.clicks = stats()

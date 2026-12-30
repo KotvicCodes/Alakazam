@@ -24,6 +24,8 @@ export const api = (function () {
     // This one belongs to Godzamok alone, and with the spirit at work it comes back
     // every ten seconds, which is far too often to hover over it for its heading.
     const RUIN = 'devastation'
+    const SUGAR_FRENZY = 'sugar frenzy'
+    const SUGAR_FRENZY_MULT = 3
     const RUIN_ICON = { column: 23, row: 18 }
 
     // node identity avoids reusing cached names when a reset reuses buff0, and
@@ -116,8 +118,30 @@ export const api = (function () {
         return active().filter(b => b.effect && pattern.test(b.effect.name))
     }
 
+    // Sugar frenzy lasts an hour. It holds off an ascension like any other, but it is
+    // the weather and not a combo: nothing else waits for it or is timed to it.
+    const isCombo = b => b.effect && b.effect.production && b.effect.key !== SUGAR_FRENZY
+
     function hasProductionBuff() {
-        return active().some(b => b.effect && b.effect.production)
+        return active().some(isCombo)
+    }
+
+    //* unnamed
+    // a buff is waiting for its tooltip to be read, and could be anything until then
+    function unnamed() {
+        return active().some(b => !b.name)
+    }
+
+    //* background
+    // what production is multiplied by for so long that it is no buff to measure
+    function background() {
+        return active().some(b => b.effect?.key === SUGAR_FRENZY) ? SUGAR_FRENZY_MULT : 1
+    }
+
+    //* comboRunning
+    // something short that an action could spoil or outlast, or that cannot be named
+    function comboRunning() {
+        return active().some(b => !b.effect || (b.effect.protect && b.effect.key !== SUGAR_FRENZY))
     }
 
     //* foreign
@@ -154,10 +178,7 @@ export const api = (function () {
         const all = active()
         // FTHOF removes click frenzy from its outcome pool during Dragonflight.
         // Protect that effect, but keep magic for the next production combo.
-        return (
-            !all.some(b => !b.effect || b.effect.key === 'dragonflight') &&
-            all.some(b => b.effect.production)
-        )
+        return !all.some(b => !b.effect || b.effect.key === 'dragonflight') && all.some(isCombo)
     }
 
     //* remaining
@@ -204,6 +225,9 @@ export const api = (function () {
         active,
         named,
         foreign,
+        unnamed,
+        background,
+        comboRunning,
         hasProductionBuff,
         remaining,
         progressOf,

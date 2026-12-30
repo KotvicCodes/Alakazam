@@ -243,7 +243,7 @@ export const api = (function () {
         const phase = window.__alakazam.ascend?.phase
         if (phase && phase !== 'watching') return
         // holding the clicker still costs the most while a combo is running
-        if (buffs.blocksAscension() || live.readShimmers().length > 0) return
+        if (buffs.comboRunning() || live.readShimmers().length > 0) return
 
         // the hoard in the save is from before the last pass until a newer one lands
         const fresh = (save.stats().savedAt || 0) > passAt

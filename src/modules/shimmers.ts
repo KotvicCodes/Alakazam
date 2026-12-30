@@ -111,7 +111,7 @@ export const api = (function () {
         // An effect that cannot be named counts as a combo until it can.
         // reading it here rather than per shimmer keeps the hot path cheap.
         const anyBuff = buffs.foreign()
-        const buffed = anyBuff && (buffs.blocksAscension() || buffs.hasProductionBuff())
+        const buffed = anyBuff && (buffs.comboRunning() || buffs.hasProductionBuff())
 
         for (const shimmer of shimmers) {
             // a cookie cast from here was read before it was conjured, so a wrath one
