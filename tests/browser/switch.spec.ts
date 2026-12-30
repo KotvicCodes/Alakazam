@@ -64,7 +64,7 @@ async function play(game, seconds: number, untilOn = false) {
             return {
                 on: !!Game.Has('Golden switch [off]'),
                 shown: Alakazam.goldenSwitch.isOn(),
-                uses: window.__alakazam.goldenSwitch.uses,
+                uses: Alakazam.goldenSwitch.state().uses,
                 holding: Alakazam.goldenSwitch.holding(),
                 cps: Game.cookiesPs
             }
@@ -75,8 +75,8 @@ async function play(game, seconds: number, untilOn = false) {
 
 test('goes on for a Click frenzy and off again after it', async ({ game }: Record<string, any>) => {
     test.slow()
-    await combo(game)
-    const during = await play(game, 6)
+    await combo(game, { sure: true })
+    const during = await play(game, 15, true)
     expect(during).toMatchObject({ on: true, shown: true, uses: 1 })
     // the way back is set aside while it is on
     expect(during.holding / (3600 * during.cps)).toBeCloseTo(1, 1)
@@ -128,6 +128,8 @@ test('sets aside the whole price while wrinklers are eating', async ({ game }: R
             wrinkler.phase = 2
             wrinkler.close = 1
             wrinkler.hp = 3
+            // the game saves none that has not swallowed anything yet
+            wrinkler.sucked = 10
         }
         Game.CalculateGains()
     })
