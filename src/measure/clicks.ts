@@ -42,13 +42,12 @@ export const api = (function () {
     let unboostedIncome = 0
 
     // what Sugar frenzy does to production, and with it to clicks, whose cookies are nearly
-    // all a share of production. Averages are kept at the current one, see measure/income.js.
+    // all a share of production. The averages are moved over when it begins or ends, as in
+    // measure/income.js, and a save only counts if one weather held for all of it.
     let weather = 1
-    let weathered = 0
-    // a buff has no name yet, so what production is multiplied by is not known, and these
-    // are the clicks from since then
+    let weatherAt = 0
+    // a buff has no name yet, so it could be anything
     let unsure = false
-    let unsureClicks = 0
 
     function record(count) {
         if (!Number.isFinite(count) || count <= 0) return
@@ -77,7 +76,7 @@ export const api = (function () {
         lastDispatchAt = null
         reason = why
         allowEstimate = estimate
-        unsettled = counted = multiplied = unboosted = weathered = unsureClicks = 0
+        unsettled = counted = multiplied = unboosted = 0
         plainShare = unboostedShare = 1
         plainIncome = unboostedIncome = 0
     }
@@ -91,23 +90,19 @@ export const api = (function () {
         multiplier = valid(others) * boost
     }
 
-    //* setWeather
-    // null while nobody can tell
-    function setWeather(next) {
-        settleMultiplier()
-        unsure = next === null
-        if (unsure) return
+    function followWeather(now) {
+        const { buffs } = window.Alakazam
+        unsure = buffs.unnamed()
+        const next = unsure ? weather : buffs.background()
+        if (next === weather) return
         income *= next / weather
         plainIncome *= next / weather
         unboostedIncome *= next / weather
         weather = next
-        weathered += unsureClicks * next
-        unsureClicks = 0
+        weatherAt = now
     }
 
     function settleMultiplier() {
-        if (unsure) unsureClicks += unsettled * multiplier
-        else weathered += unsettled * multiplier * weather
         counted += unsettled
         multiplied += unsettled * multiplier
         unboosted += (unsettled * multiplier) / boost
@@ -179,9 +174,8 @@ export const api = (function () {
         }
         const first = samples === 0
         settleMultiplier()
-        // cookies that cannot be put on the basis of the others are left out
-        if (unsure && gainedCookies > 0) {
-            counted = multiplied = unboosted = weathered = unsureClicks = 0
+        if ((unsure || weatherAt > baseline.savedAt) && gainedCookies > 0) {
+            counted = multiplied = unboosted = 0
             baseline = next
             return
         }
@@ -191,12 +185,10 @@ export const api = (function () {
             plainShare = counted / multiplied
             unboostedShare = unboosted / multiplied
         }
-        // clicks from before the weather turned count for what they would be now
-        const turned = weathered > 0 ? (multiplied * weather) / weathered : 1
-        counted = multiplied = unboosted = weathered = unsureClicks = 0
+        counted = multiplied = unboosted = 0
         // A newly saved zero interval proves inactivity. Clear the old combo
         // immediately; zero is a measured value and must not select a fallback.
-        const gained = (gainedCookies / seconds) * turned
+        const gained = gainedCookies / seconds
         const average = (current, sample) =>
             first || gainedCookies === 0 ? sample : blend(current, sample)
         income = average(income, gained)
@@ -220,6 +212,7 @@ export const api = (function () {
 
     function tick() {
         const now = Date.now()
+        followWeather(now)
         sampleGameTotals(now)
         sampleDispatched(now)
         window.__alakazam.clicks = stats()
@@ -291,7 +284,6 @@ export const api = (function () {
         record,
         reset: resetRun,
         setMultiplier,
-        setWeather,
         clickCps,
         plainClickCps,
         unboostedClickCps,

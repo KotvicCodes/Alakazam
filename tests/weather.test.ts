@@ -9,8 +9,14 @@ const START = 1750000000000
 //* economy
 // a run that earns 100 a second by itself, half of that again by clicking and as much in
 // lump sums, saved once a minute. `weatherAt` is what multiplies all of it in a given
-// second, and `namedAt` whether the buffs on the page can be told apart by then.
-function economy(seconds, weatherAt = (_: number) => 1, namedAt = (_: number) => true) {
+// second, and `namedAt` whether the buffs on the page can be told apart by then. `check`
+// is called after every second.
+function economy(
+    seconds,
+    weatherAt = (_: number) => 1,
+    namedAt = (_: number) => true,
+    check = (_second: number, _stats: Record<string, number>) => {}
+) {
     const h = boot()
     let now = START
     h.ctx.Date = class extends Date {
@@ -54,12 +60,13 @@ function economy(seconds, weatherAt = (_: number) => 1, namedAt = (_: number) =>
         clicks.record(10)
         if (second % 60 === 0) save()
         tick()
+        check(second, h.A.income.stats())
     }
-    return { h, stats: h.A.income.stats(), weather }
+    return { h, stats: h.A.income.stats() }
 }
 
 // what the scorers compare with each other, as shares of production without a buff
-const shares = ({ stats }) => ({
+const shares = stats => ({
     clicks: stats.clickCps / stats.baseCps,
     goldens: stats.goldenCps / stats.baseCps,
     mean: stats.cps / stats.baseCps
@@ -68,59 +75,55 @@ const shares = ({ stats }) => ({
 function same(actual, expected) {
     for (const key of Object.keys(expected))
         assert.ok(
-            Math.abs(actual[key] - expected[key]) < 0.02 * expected[key],
+            Math.abs(actual[key] - expected[key]) < 0.01 * expected[key],
             `${key}: ${actual[key]} is not ${expected[key]}`
         )
 }
 
-test('clicks, lump sums and production stay in proportion through a Sugar frenzy', () => {
-    const calm = shares(economy(900))
-    // both in the middle of a minute, so that a save covers some of either weather
-    const begins = second => (second > 625 ? 3 : 1)
-    const ends = second => (second > 200 && second <= 625 ? 3 : 1)
-    for (const weatherAt of [() => 3, begins, ends]) {
-        for (const seconds of [660, 900]) {
-            const run = economy(seconds, weatherAt)
-            same(shares(run), seconds === 900 ? calm : shares(economy(seconds)))
-            // and all of it is what the page shows at the moment
-            assert.ok(Math.abs(run.stats.baseCps - 100 * run.weather) < 1)
-        }
-    }
-})
+// the hour, and when a buff without a name was on the page. The game saves on every full
+// minute, and an hour is long enough for the averages to settle.
+const HOURS: [string, number, number, number, number][] = [
+    ['begins in the middle of a save', 3625, Infinity, 0, 0],
+    ['ends in the middle of a save', 600, 3625, 0, 0],
+    ['was running when the page was opened', 0, Infinity, 0, 0],
+    ['was running, and could not be read at first', 0, Infinity, 0, 150],
+    ['begins, and is read before the next save', 3625, Infinity, 3625, 3640],
+    ['begins, and is read a save later', 3625, Infinity, 3625, 3670],
+    ['begins, and is read two saves later', 3625, Infinity, 3625, 3730],
+    ['begins right before a save, which comes in along with it', 3600, Infinity, 3600, 3625],
+    ['ends while another buff could not be read', 600, 3625, 3610, 3670],
+    ['ends while another buff could not be read, without a save', 600, 3625, 3610, 3640]
+]
 
-test('nothing is averaged while a buff has no name, and the cookies are still counted', () => {
-    // the page was opened during the hour, and the pointer was busy for a while
-    const namedAt = second => second > 150
-    const late = economy(400, () => 3, namedAt)
-    assert.equal(late.stats.samples, 250)
-    assert.ok(Math.abs(late.stats.baseCps - 300) < 1)
-    same(shares(late), shares(economy(400, () => 1, namedAt)))
-    // a Frenzy without a name is not what the run earns by itself either
-    const frenzy = economy(
+const calm = shares(economy(3900).stats)
+
+for (const [when, begins, ends, from, to] of HOURS) {
+    test(`income stays in proportion when Sugar frenzy ${when}`, () => {
+        const weatherAt = second => (second >= begins && second < ends ? 3 : 1)
+        const namedAt = second => second < from || second >= to
+        let checked = 0
+        economy(3900, weatherAt, namedAt, (second, stats) => {
+            // from the moment everything is known
+            if (second < Math.max(to, 3601)) return
+            same(shares(stats), calm)
+            // and all of it is what the page shows at the moment
+            assert.ok(Math.abs(stats.baseCps - 100 * weatherAt(second)) < 1)
+            checked++
+        })
+        assert.ok(checked > 100)
+    })
+}
+
+test('nothing is averaged while a buff has no name', () => {
+    // a Frenzy without one is not what the run earns by itself
+    const { stats } = economy(
         400,
         second => (second > 390 ? 7 : 1),
         second => second <= 390
     )
-    assert.ok(Math.abs(frenzy.stats.baseCps - 100) < 1e-6)
-    assert.ok(Math.abs(frenzy.stats.cps - 100) < 1e-6)
-})
-
-test('a save from before a buff had a name does not count twice', () => {
-    // the hour begins well before its buff can be read, with up to two saves in between
-    for (const [begins, read] of [
-        [625, 670],
-        [625, 730],
-        [655, 665]
-    ]) {
-        const namedAt = second => second <= begins || second > read
-        // right after the name is known as well, not only once it has averaged out
-        for (const seconds of [read + 5, 1200]) {
-            const run = economy(seconds, second => (second > begins ? 3 : 1), namedAt)
-            // the same saves are left out of a run without the hour
-            same(shares(run), shares(economy(seconds, () => 1, namedAt)))
-            assert.ok(Math.abs(run.stats.baseCps - 300) < 1)
-        }
-    }
+    assert.equal(stats.samples, 391)
+    assert.ok(Math.abs(stats.baseCps - 100) < 1e-6)
+    assert.ok(Math.abs(stats.cps - 100) < 1e-6)
 })
 
 test('the grandma share does not depend on when their tooltip was read', () => {

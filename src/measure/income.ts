@@ -53,26 +53,23 @@ export const api = (function () {
 
     // Sugar frenzy triples production for an hour. That is the weather and no buff to
     // average out: everything here is kept as the page shows it, and moved over in one go
-    // when the weather turns, along with what clicks earn. Production, clicks and lump
-    // sums follow each other, so they can be compared on either side of it.
+    // when the weather turns, as measure/clicks.js does. Production, clicks and lump sums
+    // follow each other, so they can be compared on either side of it.
     let weather = 1
-    // the weather over the window since the last save, and the part of it with a buff in
-    // it that had no name yet
-    let weatherMs = 0
-    let unnamedMs = 0
+    let weatherAt = 0
+    // when the save was written that the next one is compared with
+    let savedAt = 0
 
-    function follow(next, dt) {
-        if (weather !== next) {
-            const turn = next / weather
-            meanCps *= turn
-            baseCps *= turn
-            buffedCps *= turn
-            windfallCps *= turn
-            weather = next
-        }
-        window.Alakazam.clicks.setWeather(next)
-        weatherMs += (unnamedMs + dt) * weather
-        unnamedMs = 0
+    function follow(now) {
+        const next = buffs.background()
+        if (next === weather) return
+        const turn = next / weather
+        meanCps *= turn
+        baseCps *= turn
+        buffedCps *= turn
+        windfallCps *= turn
+        weather = next
+        weatherAt = now
     }
 
     //* decay
@@ -96,11 +93,8 @@ export const api = (function () {
         // what a buff without a name does to production is anyone's guess, so nothing is
         // averaged until it has one. The cookies still come in.
         const unnamed = buffs.unnamed()
-        if (unnamed) {
-            unnamedMs += dt
-            window.Alakazam.clicks.setWeather(null)
-        } else {
-            follow(buffs.background(), dt)
+        if (!unnamed) {
+            follow(now)
             average(cps, dt)
         }
 
@@ -128,7 +122,8 @@ export const api = (function () {
     //* openWindow
     // start counting towards the next save
     function openWindow() {
-        producedSinceSave = saveWindowMs = weatherMs = unnamedMs = 0
+        producedSinceSave = saveWindowMs = 0
+        savedAt = save.stats().savedAt || 0
     }
 
     //* readWindfall
@@ -149,9 +144,11 @@ export const api = (function () {
         if (!scalars || !Number.isFinite(scalars.cookiesEarned)) return
         const earned = scalars.cookiesEarned
 
-        // first read, a new run, or there is no telling what the weather was: take a
-        // baseline and measure from there
-        if (earnedAtSave === null || earned < earnedAtSave || unnamed) {
+        // First read, or a new run: take a baseline and measure from there. The same goes
+        // for a save that covers some of either weather, or perhaps does. That is rare
+        // enough to leave it out.
+        const mixed = unnamed || weatherAt > savedAt
+        if (earnedAtSave === null || earned < earnedAtSave || mixed) {
             earnedAtSave = earned
             openWindow()
             return
@@ -160,9 +157,7 @@ export const api = (function () {
         const seconds = saveWindowMs / 1000
         if (seconds >= 1) {
             const clickCps = window.Alakazam.clicks.stats().clickCps || 0
-            // what came in under other weather counts for what it would be now
-            const turned = (weather * saveWindowMs) / weatherMs
-            const extra = ((earned - earnedAtSave - producedSinceSave) / seconds) * turned - clickCps
+            const extra = (earned - earnedAtSave - producedSinceSave) / seconds - clickCps
             windfallCps = decay(windfallCps, Math.max(0, extra), saveWindowMs)
         }
         earnedAtSave = earned
