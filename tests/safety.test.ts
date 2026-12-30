@@ -218,6 +218,18 @@ test('tooltip cleanup leaves a newer user hover alone', async () => {
     assert.equal(target.events.includes('mouseout'), false)
 })
 
+test('a drag waits for a tooltip that is being read', async () => {
+    const h = await ready()
+    const source = new El('div')
+    const target = new El('div')
+    h.game.doc.body.append(source, target)
+    const reading = h.A.safety.acquire('tooltip', 'catalog')
+    setTimeout(() => reading.release(), 100)
+    const mod = register(h, 'pantheon', ctx => h.A.act.drag.dragTo(source, target, ctx.task))
+    assert.equal(await mod.tick(), true)
+    assert.ok(target.events.includes('mouseup'))
+})
+
 test('a cancelled drag releases the mouse away from the target without completing the drop', async () => {
     const h = await ready()
     const source = new El('div')

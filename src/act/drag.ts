@@ -19,6 +19,8 @@ export const api = (function () {
 
     const { hoverOn, hoverOff } = window.Alakazam.input
 
+    const CLAIM_MS = 2000
+
     //* dispatchAt
     // a single mouse event at an element's centre, with the left button set
     function dispatchAt(el, type) {
@@ -43,6 +45,22 @@ export const api = (function () {
         return new Promise(resolve => setTimeout(resolve, ms))
     }
 
+    const claimPointer = ctx => window.Alakazam.safety.acquire('tooltip', ctx.owner)
+
+    //* waitForPointer
+    // Whoever is reading a tooltip owns the pointer, for a fraction of a second. Giving
+    // up at once would mean missing it every time, since the modules tick in step.
+    async function waitForPointer(ctx) {
+        const deadline = Date.now() + CLAIM_MS
+        while (Date.now() < deadline) {
+            await wait(25)
+            ctx.check()
+            const lease = claimPointer(ctx)
+            if (lease) return lease
+        }
+        return null
+    }
+
     //! dragTo
     // Pick up `source`, move over `target`, release. Returns false when either
     // element is missing rather than dispatching a half drag, because a drag left
@@ -50,7 +68,7 @@ export const api = (function () {
     async function dragTo(source, target, ctx = window.Alakazam.safety.context('pantheon')) {
         if (!source || !target) return false
         ctx.check()
-        const lease = window.Alakazam.safety.acquire('tooltip', ctx.owner)
+        const lease = claimPointer(ctx) || (await waitForPointer(ctx))
         if (!lease) return false
         let released = false
         let hoveredTarget = false

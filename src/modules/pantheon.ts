@@ -39,6 +39,13 @@ export const api = (function () {
     // the table, when the answer changes and on a timer otherwise
     const LOG_MS = 10 * 60 * 1000
 
+    // clicks need two autosaves, which are a minute apart
+    const MEASURE_MS = 5 * 60 * 1000
+
+    // how long a drag waits for a trade in the store to finish
+    const STORE_MS = 5000
+
+    let emptySince = 0
     let lastActionAt = 0
     let lastLogged = ''
     let lastLogAt = 0
@@ -123,17 +130,57 @@ export const api = (function () {
         }
     }
 
+    //* claimStore
+    // A trade cut short still puts the store's buttons back, and those clicks are let
+    // through whoever has the page to themselves. So it has to be over first, and none
+    // may start.
+    async function claimStore() {
+        const { safety } = window.Alakazam
+        const deadline = Date.now() + STORE_MS
+        for (;;) {
+            const lease = safety.acquire('store', 'pantheon')
+            if (lease || Date.now() >= deadline) return lease
+            await safety.wait('pantheon', 25)
+        }
+    }
+
     //* slot
     // drag a spirit onto a slot. the spirit's handle is #templeGodDrag<id> and the
     // slots are #templeSlot0/1/2, diamond through jade.
+    //
+    // The game drops whatever is being dragged on any mouseup that reaches the
+    // document, and every click on the big cookie ends in one. So nothing else may
+    // click until the spirit has landed.
     async function slot(godId, slotIndex) {
+        const trades = await claimStore()
+        if (!trades) return false
+        try {
+            return await dragInto(godId, slotIndex)
+        } finally {
+            trades.release()
+        }
+    }
+
+    async function dragInto(godId, slotIndex) {
         const source = document.getElementById('templeGodDrag' + godId)
         const target = document.getElementById('templeSlot' + slotIndex)
         if (!source || !target) {
             console.warn('Alakazam: pantheon controls not found, leaving the temple alone')
             return false
         }
-        const ok = await drag.dragTo(source, target)
+        const release = window.Alakazam.safety.isolate('pantheon')
+        if (!release) return false
+        let ok = false
+        try {
+            ok = await drag.dragTo(source, target)
+        } finally {
+            release()
+        }
+        const spirit = document.getElementById('templeGod' + godId)
+        if (ok && spirit && !target.contains(spirit)) {
+            console.warn(`Alakazam: ${nameOf(godId)} did not stay in the ${SLOTS[slotIndex]} slot`)
+            return false
+        }
         if (ok) {
             store.update('pantheonSwaps', 0, n => n + 1)
             console.log(`Alakazam: slotting ${nameOf(godId)} into the ${SLOTS[slotIndex]} slot`)
@@ -187,13 +234,20 @@ export const api = (function () {
         window.__alakazam.pantheon = s
         logOccasionally(s)
 
+        const empty = s.current.every(god => god === -1)
+        if (!empty) emptySince = 0
         if (s.wrong.length === 0) return
         // give the last change time to show up in the save before deciding anything
         // else is wrong
         if (Date.now() - lastActionAt < SETTLE_MS) return
 
-        // setting up an empty pantheon is what the three starting swaps are for
-        if (s.current.every(god => god === -1) && s.swaps >= 3) {
+        // Setting up an empty pantheon is what the three starting swaps are for. They take
+        // a day to come back, so the preset only gets them when the measurements that
+        // would pick something better are not coming.
+        if (empty && s.swaps >= 3) {
+            emptySince = emptySince || Date.now()
+            const measured = s.settled && window.Alakazam.clicks.measured()
+            if (!measured && Date.now() - emptySince < MEASURE_MS) return
             for (let i = 0; i < 3; i++) {
                 if (!(await slot(s.desired[i], i))) break
                 lastActionAt = Date.now()
@@ -256,7 +310,12 @@ export const api = (function () {
         return s
     }
 
-    registry.register({ name: 'pantheon', interval: INTERVAL_MS, tick })
+    // a new run starts with an empty temple, and with nothing measured
+    function reset() {
+        emptySince = 0
+    }
+
+    registry.register({ name: 'pantheon', interval: INTERVAL_MS, reset, tick })
 
     return { state, wanted, slot, scoringState, explain }
 })()

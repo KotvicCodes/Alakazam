@@ -226,6 +226,36 @@ test('the temple is dragged, not clicked', async () => {
     assert.equal(drag.events.indexOf('click'), -1)
 })
 
+test('a spirit is not dragged while the store is taken, and the store is given back', async () => {
+    const { El } = require('./dom')
+    const h = await ready(pantheonBoot({ slots: [-1, -1, -1] }))
+    const spirit = new El('div', { id: 'templeGodDrag' + JEREMY })
+    h.game.doc.body.append(spirit, new El('div', { id: 'templeSlot0' }))
+    const trade = h.A.safety.acquire('store', 'purchase')
+    const slotting = h.A.pantheon.slot(JEREMY, 0)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(spirit.events.includes('mousedown'), false)
+    trade.release()
+    assert.equal(await slotting, true)
+    assert.ok(h.A.safety.acquire('store', 'purchase'), 'the store is free again')
+})
+
+test('a store that never comes free leaves the temple alone', async () => {
+    const { El } = require('./dom')
+    const h = await ready(pantheonBoot({ slots: [-1, -1, -1] }))
+    const spirit = new El('div', { id: 'templeGodDrag' + JEREMY })
+    h.game.doc.body.append(spirit, new El('div', { id: 'templeSlot0' }))
+    let now = Date.now()
+    h.ctx.Date = class extends Date {
+        static now() {
+            return (now += 1000)
+        }
+    }
+    h.A.safety.acquire('store', 'purchase')
+    assert.equal(await h.A.pantheon.slot(JEREMY, 0), false)
+    assert.equal(spirit.events.includes('mousedown'), false)
+})
+
 test('missing temple controls are reported rather than dragged at', async () => {
     const h = await ready(pantheonBoot({ slots: [-1, -1, -1] }))
     assert.equal(await h.A.pantheon.slot(JEREMY, 0), false)
@@ -238,9 +268,72 @@ test('explain prints the ranking and hands back the state', async () => {
     assert.equal(out.current[0], MURIDAL)
 })
 
-test('failed slot when temple DOM is missing does not start the settle cooldown', async () => {
+test('an empty temple keeps its swaps until there is something to go by', async () => {
     const { El } = require('./dom')
     const h = await ready(pantheonBoot({ slots: [-1, -1, -1], swaps: 3 }))
+    for (let id = 0; id < 11; id++) h.game.doc.body.append(new El('div', { id: 'templeGodDrag' + id }))
+    const sockets = [0, 1, 2].map(i => new El('div', { id: 'templeSlot' + i }))
+    h.game.doc.body.append(...sockets)
+    const filled = () => sockets.filter(socket => socket.events.includes('mouseup')).length
+    let now = Date.now()
+    h.ctx.Date = class extends Date {
+        static now() {
+            return now
+        }
+    }
+    const mod = h.A.registry.get('pantheon')
+    await mod.tick()
+    now += 4 * 60 * 1000
+    await mod.tick()
+    assert.equal(filled(), 0)
+    // the measurements are not coming, so the preset has to do
+    now += 2 * 60 * 1000
+    await mod.tick()
+    assert.equal(filled(), 3)
+})
+
+for (const [when, again] of <[string, (h: any, mod: any) => Promise<void>][]>[
+    [
+        'the temple was in use in between',
+        async (h, mod) => {
+            const read = h.A.save.minigame
+            h.A.save.minigame = name => ({ ...read(name), slots: [JEREMY, -1, -1] })
+            await mod.tick()
+            h.A.save.minigame = read
+        }
+    ],
+    ['a new run began', async (h, mod) => mod.reset()]
+]) {
+    test(`an empty temple waits for measurements again after ${when}`, async () => {
+        const { El } = require('./dom')
+        const h = await ready(pantheonBoot({ slots: [-1, -1, -1], swaps: 3 }))
+        for (let id = 0; id < 11; id++)
+            h.game.doc.body.append(new El('div', { id: 'templeGodDrag' + id }))
+        const sockets = [0, 1, 2].map(i => new El('div', { id: 'templeSlot' + i }))
+        h.game.doc.body.append(...sockets)
+        const filled = () => sockets.filter(socket => socket.events.includes('mouseup')).length
+        let now = Date.now()
+        h.ctx.Date = class extends Date {
+            static now() {
+                return now
+            }
+        }
+        const mod = h.A.registry.get('pantheon')
+        await mod.tick()
+        await again(h, mod)
+        now += 6 * 60 * 1000
+        await mod.tick()
+        assert.equal(filled(), 0)
+        now += 6 * 60 * 1000
+        await mod.tick()
+        assert.equal(filled(), 3)
+    })
+}
+
+test('failed slot when temple DOM is missing does not start the settle cooldown', async () => {
+    const { El } = require('./dom')
+    const h = await settle(await ready(pantheonBoot({ slots: [-1, -1, -1], swaps: 3 })))
+    h.A.clicks.measured = () => true
     const mod = h.A.registry.get('pantheon')
 
     // first tick has no temple DOM elements, so slot() fails and must not lock out retries
