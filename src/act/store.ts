@@ -180,7 +180,7 @@ export const api = (function () {
 
     //* withBulk
     // runs `body` with the store set to one mode and amount, and puts back what was there.
-    // `proceed` is asked right before the controls change, for callers that have to stay
+    // `proceed` is asked before any of the controls are touched, for callers that have to stay
     // out of the way of a player who came in while this was waiting.
     async function withBulk(mode, amount, body, lease, proceed = () => true) {
         const context = lease && typeof lease.check === 'function' ? lease : null
@@ -188,6 +188,11 @@ export const api = (function () {
         const own = !lease
         lease = lease || window.Alakazam.transactions.acquire(context?.owner || 'purchase', context)
         if (!lease || !lease.valid()) return null
+        // before the wait too, since that may press a button to have the store drawn again
+        if (!proceed()) {
+            if (own) lease.release()
+            return null
+        }
         const previousContext = activeContext
         activeContext = lease.ctx
         const prevMode = currentMode()
