@@ -51,6 +51,31 @@ export const api = (function () {
     let lastRevision = null
     let lastRunId = null
 
+    // Sugar frenzy triples production for an hour. That is the weather and no buff to
+    // average out: everything here is kept as the page shows it, and moved over in one go
+    // when the weather turns, along with what clicks earn. Production, clicks and lump
+    // sums follow each other, so they can be compared on either side of it.
+    // Null until every buff on the page has a name.
+    let weather = null
+    // the weather over the window since the last save, and the part of it with a buff in
+    // it that had no name yet
+    let weatherMs = 0
+    let unnamedMs = 0
+
+    function follow(next, dt) {
+        if (weather !== next) {
+            const turn = next / (weather ?? next)
+            meanCps *= turn
+            baseCps *= turn
+            buffedCps *= turn
+            windfallCps *= turn
+            weather = next
+            window.Alakazam.clicks.setWeather(next)
+        }
+        weatherMs += (unnamedMs + dt) * weather
+        unnamedMs = 0
+    }
+
     //* decay
     // an exponential moving average that respects how long it actually was since
     // the last sample, because a scheduler tick is not a promise about time.
@@ -68,8 +93,22 @@ export const api = (function () {
         lastAt = now
 
         const globals = live.readGlobals()
-        const shown = Number.isFinite(globals.cps) ? globals.cps : 0
-        const cps = shown / buffs.background()
+        const cps = Number.isFinite(globals.cps) ? globals.cps : 0
+        // what a buff without a name does to production is anyone's guess, so nothing is
+        // averaged until it has one. The cookies still come in.
+        if (buffs.unnamed()) unnamedMs += dt
+        else {
+            follow(buffs.background(), dt)
+            average(cps, dt)
+        }
+
+        producedSinceSave += (cps * dt) / 1000
+        saveWindowMs += dt
+        watchWithered()
+        readWindfall()
+    }
+
+    function average(cps, dt) {
         const buffed = buffs.hasProductionBuff()
         const shimmers = live.readShimmers().filter(s => !s.wrath).length
 
@@ -82,11 +121,12 @@ export const api = (function () {
         } else {
             baseCps = baseCps === 0 ? cps : decay(baseCps, cps, dt)
         }
+    }
 
-        producedSinceSave += (shown * dt) / 1000
-        saveWindowMs += dt
-        watchWithered()
-        readWindfall()
+    //* openWindow
+    // start counting towards the next save
+    function openWindow() {
+        producedSinceSave = saveWindowMs = weatherMs = unnamedMs = 0
     }
 
     //* readWindfall
@@ -97,8 +137,7 @@ export const api = (function () {
         if (!save.trusted()) {
             windfallCps = 0
             earnedAtSave = null
-            producedSinceSave = 0
-            saveWindowMs = 0
+            openWindow()
             return
         }
         const revision = save.stats().revision
@@ -111,20 +150,21 @@ export const api = (function () {
         // first read, or a new run: take a baseline and measure from there
         if (earnedAtSave === null || earned < earnedAtSave) {
             earnedAtSave = earned
-            producedSinceSave = 0
-            saveWindowMs = 0
+            openWindow()
             return
         }
 
         const seconds = saveWindowMs / 1000
         if (seconds >= 1) {
             const clickCps = window.Alakazam.clicks.stats().clickCps || 0
-            const extra = (earned - earnedAtSave - producedSinceSave) / seconds - clickCps
+            // what came in under other weather counts for what it would be now
+            const now = weather ?? 1
+            const turned = (now * saveWindowMs) / (weatherMs + unnamedMs * now)
+            const extra = ((earned - earnedAtSave - producedSinceSave) / seconds) * turned - clickCps
             windfallCps = decay(windfallCps, Math.max(0, extra), saveWindowMs)
         }
         earnedAtSave = earned
-        producedSinceSave = 0
-        saveWindowMs = 0
+        openWindow()
     }
 
     //* stats
@@ -244,11 +284,9 @@ export const api = (function () {
         const products = live.readProducts()
 
         const grandmas = products.find(p => p.index === 1)
-        const grandmaCps = catalog.buildingCps(1)
+        const oneGrandma = catalog.buildingShare(1)
         const grandmaShare =
-            cps > 0 && grandmas && Number.isFinite(grandmaCps)
-                ? Math.min(1, (grandmaCps * (grandmas.owned || 0)) / cps)
-                : 0
+            grandmas && Number.isFinite(oneGrandma) ? Math.min(1, oneGrandma * (grandmas.owned || 0)) : 0
 
         // prestige releases 1% of base production per level, once the heavenly
         // upgrades that unlock it are owned. Assuming they are overstates this on a
@@ -279,7 +317,8 @@ export const api = (function () {
     // own, the same as buffs and clicks
     function reset() {
         meanCps = baseCps = buffedCps = buffedShare = goldensOnScreen = windfallCps = 0
-        samples = lastAt = producedSinceSave = saveWindowMs = 0
+        samples = lastAt = 0
+        openWindow()
         earnedAtSave = lastRevision = lastRunId = null
         withered = { ...unwithered }
     }

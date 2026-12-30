@@ -41,6 +41,12 @@ export const api = (function () {
     let plainIncome = 0
     let unboostedIncome = 0
 
+    // what Sugar frenzy does to production, and with it to clicks, whose cookies are nearly
+    // all a share of production. Averages are kept at the current one, see measure/income.js.
+    // Null until that has told.
+    let weather = null
+    let weathered = 0
+
     function record(count) {
         if (!Number.isFinite(count) || count <= 0) return
         dispatched += count
@@ -68,7 +74,7 @@ export const api = (function () {
         lastDispatchAt = null
         reason = why
         allowEstimate = estimate
-        unsettled = counted = multiplied = unboosted = 0
+        unsettled = counted = multiplied = unboosted = weathered = 0
         plainShare = unboostedShare = 1
         plainIncome = unboostedIncome = 0
     }
@@ -82,7 +88,20 @@ export const api = (function () {
         multiplier = valid(others) * boost
     }
 
+    //* setWeather
+    function setWeather(next) {
+        settleMultiplier()
+        if (weather === null) weathered = multiplied * next
+        else {
+            income *= next / weather
+            plainIncome *= next / weather
+            unboostedIncome *= next / weather
+        }
+        weather = next
+    }
+
     function settleMultiplier() {
+        weathered += unsettled * multiplier * (weather ?? 1)
         counted += unsettled
         multiplied += unsettled * multiplier
         unboosted += (unsettled * multiplier) / boost
@@ -160,10 +179,12 @@ export const api = (function () {
             plainShare = counted / multiplied
             unboostedShare = unboosted / multiplied
         }
-        counted = multiplied = unboosted = 0
+        // clicks from before the weather turned count for what they would be now
+        const turned = weathered > 0 ? (multiplied * (weather ?? 1)) / weathered : 1
+        counted = multiplied = unboosted = weathered = 0
         // A newly saved zero interval proves inactivity. Clear the old combo
         // immediately; zero is a measured value and must not select a fallback.
-        const gained = gainedCookies / seconds
+        const gained = (gainedCookies / seconds) * turned
         const average = (current, sample) =>
             first || gainedCookies === 0 ? sample : blend(current, sample)
         income = average(income, gained)
@@ -258,6 +279,7 @@ export const api = (function () {
         record,
         reset: resetRun,
         setMultiplier,
+        setWeather,
         clickCps,
         plainClickCps,
         unboostedClickCps,

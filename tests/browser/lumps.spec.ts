@@ -76,15 +76,26 @@ test('Sugar frenzy is not mistaken for a combo or for golden cookie income', asy
         for (let i = 0; i < 20 && !buffs.active()[0]?.effect; i++) await registry.get('buffs').tick()
         Game.CalculateGains()
         await new Promise(resolve => setTimeout(resolve, 200))
+        const measure = async () => {
+            await registry.get('income').tick()
+            const { baseCps, goldenCps } = income.stats()
+            return { base: baseCps / live.readGlobals().cps, golden: goldenCps / baseCps }
+        }
         registry.get('income').reset({})
-        await registry.get('income').tick()
-        return {
+        const during = await measure()
+        const tripled = live.readGlobals().cps
+        const seen = {
             effect: buffs.active()[0].effect.key,
             combo: buffs.comboRunning(),
             spell: buffs.hasSpellComboBuff(),
-            ascension: buffs.blocksAscension(),
-            ratio: live.readGlobals().cps / income.stats().baseCps
+            ascension: buffs.blocksAscension()
         }
+        Game.killBuff('Sugar frenzy')
+        Game.CalculateGains()
+        const deadline = Date.now() + 5000
+        while ((buffs.active().length || live.readGlobals().cps === tripled) && Date.now() < deadline)
+            await new Promise(resolve => setTimeout(resolve, 20))
+        return { ...seen, during, after: await measure(), ratio: tripled / live.readGlobals().cps }
     })
     expect(seen).toMatchObject({
         effect: 'sugar frenzy',
@@ -93,4 +104,9 @@ test('Sugar frenzy is not mistaken for a combo or for golden cookie income', asy
         ascension: true
     })
     expect(seen.ratio).toBeCloseTo(3, 3)
+    // what is measured turns with the weather, at once and in one piece
+    for (const { base, golden } of [seen.during, seen.after]) {
+        expect(base).toBeCloseTo(1, 3)
+        expect(golden).toBeCloseTo(0, 3)
+    }
 })

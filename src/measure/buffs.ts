@@ -126,6 +126,12 @@ export const api = (function () {
         return active().some(isCombo)
     }
 
+    //* unnamed
+    // a buff is waiting for its tooltip to be read, and could be anything until then
+    function unnamed() {
+        return active().some(b => !b.name)
+    }
+
     //* background
     // what production is multiplied by for so long that it is no buff to measure
     function background() {
@@ -219,6 +225,7 @@ export const api = (function () {
         active,
         named,
         foreign,
+        unnamed,
         background,
         comboRunning,
         hasProductionBuff,
