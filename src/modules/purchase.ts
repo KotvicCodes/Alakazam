@@ -84,9 +84,9 @@ export const api = (function () {
     // screen has got round to showing.
     function buildView(bank) {
         const globals = live.readGlobals()
+        const left = Number.isFinite(bank) ? Math.min(bank, globals.cookies) : globals.cookies
         // what turning the golden switch off again costs is spoken for
-        const free = globals.cookies - window.Alakazam.goldenSwitch.holding()
-        const balance = Number.isFinite(bank) ? Math.min(bank, free) : free
+        const balance = left - window.Alakazam.goldenSwitch.holding()
 
         const buildings = act.store.unitProducts().map(p => {
             const record = save.building(p.index)
@@ -233,6 +233,8 @@ export const api = (function () {
         try {
             if (!lease.valid() || catalog.purchaseSafety() || !inBuyAllWindow()) return false
             if (Date.now() - lastBuyAllAt < BUY_ALL_EVERY_MS) return false
+            // the button does not know that some of the bank is spoken for
+            if (window.Alakazam.goldenSwitch.holding() > 0) return false
             const button = document.getElementById('storeBuyAllButton')
             if (!button) return false
             lastBuyAllAt = Date.now()
@@ -281,7 +283,7 @@ export const api = (function () {
 
             if (decision.action === 'buyBuilding') {
                 const amount = decision.amount || 1
-                const result = await act.store.buy(decision.target, amount, balance, lease)
+                const result = await act.store.buy(decision.target, amount, view.cookies, lease)
                 if (!result.bought) {
                     // the rendered bulk price came in over budget: our estimate was
                     // optimistic. stop here rather than retrying the same number.

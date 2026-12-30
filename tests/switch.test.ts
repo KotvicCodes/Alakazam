@@ -52,3 +52,12 @@ test('the reserve holds while a combo borrows the switch, and not while golden c
     assert.notEqual(model({ ...run, goldensOff: false }), null)
     assert.equal(model({ upgrades: [], baseCps: 1000, goldensOff: true }), null)
 })
+
+test('what the switch needs is kept from every purchase, not only from the first', () => {
+    const h = boot()
+    h.A.live.readGlobals = () => ({ cookies: 100, cps: 1 })
+    h.A.goldenSwitch.holding = () => 40
+    assert.equal(h.A.purchase.buildView().cookies, 60)
+    // 50 were spent, and the counter has yet to show it
+    assert.equal(h.A.purchase.buildView(50).cookies, 10)
+})
