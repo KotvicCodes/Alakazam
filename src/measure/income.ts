@@ -55,8 +55,7 @@ export const api = (function () {
     // average out: everything here is kept as the page shows it, and moved over in one go
     // when the weather turns, along with what clicks earn. Production, clicks and lump
     // sums follow each other, so they can be compared on either side of it.
-    // Null until every buff on the page has a name.
-    let weather = null
+    let weather = 1
     // the weather over the window since the last save, and the part of it with a buff in
     // it that had no name yet
     let weatherMs = 0
@@ -64,14 +63,14 @@ export const api = (function () {
 
     function follow(next, dt) {
         if (weather !== next) {
-            const turn = next / (weather ?? next)
+            const turn = next / weather
             meanCps *= turn
             baseCps *= turn
             buffedCps *= turn
             windfallCps *= turn
             weather = next
-            window.Alakazam.clicks.setWeather(next)
         }
+        window.Alakazam.clicks.setWeather(next)
         weatherMs += (unnamedMs + dt) * weather
         unnamedMs = 0
     }
@@ -96,8 +95,11 @@ export const api = (function () {
         const cps = Number.isFinite(globals.cps) ? globals.cps : 0
         // what a buff without a name does to production is anyone's guess, so nothing is
         // averaged until it has one. The cookies still come in.
-        if (buffs.unnamed()) unnamedMs += dt
-        else {
+        const unnamed = buffs.unnamed()
+        if (unnamed) {
+            unnamedMs += dt
+            window.Alakazam.clicks.setWeather(null)
+        } else {
             follow(buffs.background(), dt)
             average(cps, dt)
         }
@@ -105,7 +107,7 @@ export const api = (function () {
         producedSinceSave += (cps * dt) / 1000
         saveWindowMs += dt
         watchWithered()
-        readWindfall()
+        readWindfall(unnamed)
     }
 
     function average(cps, dt) {
@@ -133,7 +135,7 @@ export const api = (function () {
     // the part of the run's income that never passed through CpS. The save moves
     // about once a minute, which is exactly the cadence this wants: long enough for
     // the integral to be meaningful, short enough to follow the run.
-    function readWindfall() {
+    function readWindfall(unnamed) {
         if (!save.trusted()) {
             windfallCps = 0
             earnedAtSave = null
@@ -147,8 +149,9 @@ export const api = (function () {
         if (!scalars || !Number.isFinite(scalars.cookiesEarned)) return
         const earned = scalars.cookiesEarned
 
-        // first read, or a new run: take a baseline and measure from there
-        if (earnedAtSave === null || earned < earnedAtSave) {
+        // first read, a new run, or there is no telling what the weather was: take a
+        // baseline and measure from there
+        if (earnedAtSave === null || earned < earnedAtSave || unnamed) {
             earnedAtSave = earned
             openWindow()
             return
@@ -158,8 +161,7 @@ export const api = (function () {
         if (seconds >= 1) {
             const clickCps = window.Alakazam.clicks.stats().clickCps || 0
             // what came in under other weather counts for what it would be now
-            const now = weather ?? 1
-            const turned = (now * saveWindowMs) / (weatherMs + unnamedMs * now)
+            const turned = (weather * saveWindowMs) / weatherMs
             const extra = ((earned - earnedAtSave - producedSinceSave) / seconds) * turned - clickCps
             windfallCps = decay(windfallCps, Math.max(0, extra), saveWindowMs)
         }

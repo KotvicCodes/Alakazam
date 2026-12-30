@@ -90,14 +90,11 @@ test('clicks, lump sums and production stay in proportion through a Sugar frenzy
 
 test('nothing is averaged while a buff has no name, and the cookies are still counted', () => {
     // the page was opened during the hour, and the pointer was busy for a while
-    const late = economy(
-        400,
-        () => 3,
-        second => second > 150
-    )
+    const namedAt = second => second > 150
+    const late = economy(400, () => 3, namedAt)
     assert.equal(late.stats.samples, 250)
     assert.ok(Math.abs(late.stats.baseCps - 300) < 1)
-    same(shares(late), shares(economy(400)))
+    same(shares(late), shares(economy(400, () => 1, namedAt)))
     // a Frenzy without a name is not what the run earns by itself either
     const frenzy = economy(
         400,
@@ -106,6 +103,24 @@ test('nothing is averaged while a buff has no name, and the cookies are still co
     )
     assert.ok(Math.abs(frenzy.stats.baseCps - 100) < 1e-6)
     assert.ok(Math.abs(frenzy.stats.cps - 100) < 1e-6)
+})
+
+test('a save from before a buff had a name does not count twice', () => {
+    // the hour begins well before its buff can be read, with up to two saves in between
+    for (const [begins, read] of [
+        [625, 670],
+        [625, 730],
+        [655, 665]
+    ]) {
+        const namedAt = second => second <= begins || second > read
+        // right after the name is known as well, not only once it has averaged out
+        for (const seconds of [read + 5, 1200]) {
+            const run = economy(seconds, second => (second > begins ? 3 : 1), namedAt)
+            // the same saves are left out of a run without the hour
+            same(shares(run), shares(economy(seconds, () => 1, namedAt)))
+            assert.ok(Math.abs(run.stats.baseCps - 300) < 1)
+        }
+    }
 })
 
 test('the grandma share does not depend on when their tooltip was read', () => {

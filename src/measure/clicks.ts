@@ -43,9 +43,12 @@ export const api = (function () {
 
     // what Sugar frenzy does to production, and with it to clicks, whose cookies are nearly
     // all a share of production. Averages are kept at the current one, see measure/income.js.
-    // Null until that has told.
-    let weather = null
+    let weather = 1
     let weathered = 0
+    // a buff has no name yet, so what production is multiplied by is not known, and these
+    // are the clicks from since then
+    let unsure = false
+    let unsureClicks = 0
 
     function record(count) {
         if (!Number.isFinite(count) || count <= 0) return
@@ -74,7 +77,7 @@ export const api = (function () {
         lastDispatchAt = null
         reason = why
         allowEstimate = estimate
-        unsettled = counted = multiplied = unboosted = weathered = 0
+        unsettled = counted = multiplied = unboosted = weathered = unsureClicks = 0
         plainShare = unboostedShare = 1
         plainIncome = unboostedIncome = 0
     }
@@ -89,19 +92,22 @@ export const api = (function () {
     }
 
     //* setWeather
+    // null while nobody can tell
     function setWeather(next) {
         settleMultiplier()
-        if (weather === null) weathered = multiplied * next
-        else {
-            income *= next / weather
-            plainIncome *= next / weather
-            unboostedIncome *= next / weather
-        }
+        unsure = next === null
+        if (unsure) return
+        income *= next / weather
+        plainIncome *= next / weather
+        unboostedIncome *= next / weather
         weather = next
+        weathered += unsureClicks * next
+        unsureClicks = 0
     }
 
     function settleMultiplier() {
-        weathered += unsettled * multiplier * (weather ?? 1)
+        if (unsure) unsureClicks += unsettled * multiplier
+        else weathered += unsettled * multiplier * weather
         counted += unsettled
         multiplied += unsettled * multiplier
         unboosted += (unsettled * multiplier) / boost
@@ -173,6 +179,12 @@ export const api = (function () {
         }
         const first = samples === 0
         settleMultiplier()
+        // cookies that cannot be put on the basis of the others are left out
+        if (unsure && gainedCookies > 0) {
+            counted = multiplied = unboosted = weathered = unsureClicks = 0
+            baseline = next
+            return
+        }
         // clicks that were saved but not seen here say nothing about the multiplier, and
         // the shares from before stand
         if (multiplied > 0) {
@@ -180,8 +192,8 @@ export const api = (function () {
             unboostedShare = unboosted / multiplied
         }
         // clicks from before the weather turned count for what they would be now
-        const turned = weathered > 0 ? (multiplied * (weather ?? 1)) / weathered : 1
-        counted = multiplied = unboosted = weathered = 0
+        const turned = weathered > 0 ? (multiplied * weather) / weathered : 1
+        counted = multiplied = unboosted = weathered = unsureClicks = 0
         // A newly saved zero interval proves inactivity. Clear the old combo
         // immediately; zero is a measured value and must not select a fallback.
         const gained = (gainedCookies / seconds) * turned
