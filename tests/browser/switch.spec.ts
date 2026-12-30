@@ -71,6 +71,59 @@ test('goes on for a Click frenzy and off again after it', async ({ game }: Recor
     expect(await play(game, 3)).toMatchObject({ on: false, shown: false, uses: 1, holding: 0 })
 })
 
+test('goes off again even if the player clicked right after it went on', async ({
+    game
+}: Record<string, any>) => {
+    test.slow()
+    await combo(game)
+    await game.evaluate(() => {
+        // what any click of the player does to a transaction that is waiting
+        const { until } = Alakazam.transactions
+        Alakazam.transactions.until = (...args) => {
+            Alakazam.transactions.cancel()
+            return until(...args)
+        }
+    })
+    const during = await play(game, 6)
+    expect(during).toMatchObject({ on: true, shown: true })
+    expect(during.holding).toBeGreaterThan(0)
+    await game.evaluate(() => Game.killBuff('Click frenzy'))
+    expect(await play(game, 4)).toMatchObject({ on: false, shown: false, holding: 0 })
+})
+
+test('stays off for a combo in which the player turned it off', async ({
+    game
+}: Record<string, any>) => {
+    test.slow()
+    await combo(game)
+    expect(await play(game, 5)).toMatchObject({ on: true, uses: 1 })
+    await game.evaluate(() => {
+        document.querySelector<HTMLElement>('#toggleUpgrades .crate.upgrade[data-id="332"]').click()
+        // as much of the combo and of the bank as there was to begin with
+        Game.killBuff('Click frenzy')
+        Game.gainBuff('click frenzy', 26, 777)
+        Game.cookies = Game.cookiesPs * 20000
+    })
+    expect(await play(game, 6)).toMatchObject({ on: false, shown: false, uses: 1 })
+})
+
+test("is the player's while the module is turned off", async ({ game }: Record<string, any>) => {
+    await combo(game, { buff: false, owned: true })
+    const read = await game.evaluate(() => {
+        const { goldenSwitch, store } = Alakazam
+        store.set('goldenSwitchOn', true)
+        const now = () => ({ holds: goldenSwitch.holding() > 0, goldensOff: goldenSwitch.goldensOff() })
+        const managed = now()
+        store.setSetting('goldenSwitch', false)
+        return { managed, off: now() }
+    })
+    expect(read).toEqual({
+        managed: { holds: true, goldensOff: false },
+        // nothing will turn it back, so nothing is set aside for that
+        off: { holds: false, goldensOff: true }
+    })
+})
+
 test('clicks worth too little do not pay for it', async ({ game }: Record<string, any>) => {
     await combo(game, { mouse: false })
     expect(await play(game, 5)).toMatchObject({ on: false, uses: 0 })

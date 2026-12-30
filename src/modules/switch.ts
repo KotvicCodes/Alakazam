@@ -26,6 +26,12 @@ export const api = (function () {
     let last = null
     let uses = 0
     let claimedUntil = 0
+    // when the switch was last pressed, and which way. The page says nothing for sure
+    // until the store has been drawn again.
+    let pressedAt = 0
+    let pressedTo = null
+    // the player turned it off in the middle of a combo, and that settles this one
+    let declined = false
 
     function crate(id) {
         return document.querySelector<HTMLElement>(`#toggleUpgrades .crate.upgrade[data-id="${id}"]`)
@@ -39,8 +45,13 @@ export const api = (function () {
         return crate(OFF) ? false : null
     }
 
+    // With the module off nothing is going to turn it back, so it is the player's then.
+    function managed() {
+        return !!store.get(MINE_KEY, false) && store.moduleEnabled('goldenSwitch')
+    }
+
     function mine() {
-        return !!store.get(MINE_KEY, false) && isOn() === true
+        return managed() && isOn() === true
     }
 
     //* holding
@@ -60,7 +71,7 @@ export const api = (function () {
     // whether golden cookies are off to stay. Undefined leaves it to the save.
     function goldensOff() {
         const on = isOn()
-        return on === null ? undefined : on && !store.get(MINE_KEY, false)
+        return on === null ? undefined : on && !managed()
     }
 
     function clickBuffs() {
@@ -83,18 +94,24 @@ export const api = (function () {
         try {
             // noted first: a page closed right after the click has to know
             if (to === ON) store.set(MINE_KEY, true)
+            pressedAt = Date.now()
+            pressedTo = to
             lease.ctx.input('simulateClick', button)
-            const done = !!(await transactions.until(lease, () => crate(to), REDRAW_MS))
-            if (to === OFF ? done : !done && isOn() === false) store.set(MINE_KEY, false)
-            return done
+            // a click of the player ends the wait early, and the switch may turn all the
+            // same. So the note stays until tick() sees for itself that it is off.
+            return !!(await transactions.until(lease, () => crate(to), REDRAW_MS))
         } finally {
             lease.release()
         }
     }
 
     async function tick() {
+        if (Date.now() - pressedAt < REDRAW_MS) return
         const on = isOn()
-        if (on === false && store.get(MINE_KEY, false)) store.set(MINE_KEY, false)
+        if (on === false && store.get(MINE_KEY, false)) {
+            store.set(MINE_KEY, false)
+            declined = pressedTo === ON
+        }
         window.__alakazam.goldenSwitch = { on, mine: mine(), uses }
         const phase = window.__alakazam.ascend?.phase
         if (on === null || (phase && phase !== 'watching')) return
@@ -105,12 +122,13 @@ export const api = (function () {
             samples = []
             last = null
             claimedUntil = 0
+            declined = false
             // the way back is an hour of production too, and a Frenzy makes that seven
             if (mine() && !buffs.comboRunning() && (await flip(ON, OFF)))
                 console.log('Alakazam: golden switch off, the combo is over')
             return
         }
-        if (on || !upgrades || document.hidden) return
+        if (on || declined || !upgrades || document.hidden) return
 
         const { cookies, cps } = live.readGlobals()
         sample(Date.now(), cookies)
@@ -134,6 +152,7 @@ export const api = (function () {
         samples = []
         last = null
         claimedUntil = 0
+        declined = false
     }
 
     registry.register({ name: 'goldenSwitch', interval: INTERVAL_MS, reset, tick })
