@@ -146,10 +146,20 @@ test('a pointer that enters the store during a sale ends it and holds the purcha
     })
     await game.evaluate(() => window.saleReached)
     await game.hover('#product3')
-    await game.evaluate(async () => {
+    const pressed = await game.evaluate(async () => {
+        const pressed = []
+        const press = Game.storeBulkButton
+        Game.storeBulkButton = id => {
+            pressed.push(id)
+            press(id)
+        }
         window.releaseSale()
         await window.pendingSale
+        Game.storeBulkButton = press
+        return pressed
     })
+    // with the pointer in there, a store set to sell would sell on a click
+    expect(pressed).toEqual([])
     // the factories were next, and are not sold any more
     expect(await state(game)).toMatchObject({ mines: 37, factories: 85, bonus: 1 })
     await game.evaluate(async () => {

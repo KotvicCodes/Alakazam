@@ -178,7 +178,11 @@ export const api = (function () {
         return window.Alakazam.live.readProducts()
     }
 
-    async function withBulk(mode, amount, body, lease) {
+    //* withBulk
+    // runs `body` with the store set to one mode and amount, and puts back what was there.
+    // `proceed` is asked right before the controls change, for callers that have to stay
+    // out of the way of a player who came in while this was waiting.
+    async function withBulk(mode, amount, body, lease, proceed = () => true) {
         const context = lease && typeof lease.check === 'function' ? lease : null
         if (context) lease = null
         const own = !lease
@@ -194,7 +198,7 @@ export const api = (function () {
                 if (mode !== 'buy' || amount !== 1 || prevMode !== 'buy' || prevAmount !== 1) return null
             } else {
                 // finish any restoration redraw before interpreting another price
-                if (!(await ready(lease))) return null
+                if (!(await ready(lease)) || !proceed()) return null
                 change(mode, amount)
                 if (!(await ready(lease))) return null
             }
@@ -378,7 +382,7 @@ export const api = (function () {
     // switch. For turning over hundreds of cheap buildings within a second, where
     // checking every click against a redraw would take ten. The caller has to be able
     // to afford all of it, and has to look at the counts afterwards. `proceed` is asked
-    // before every click, and ends the trade there when it says no.
+    // before every click as well, and ends the trade there when it says no.
     async function trade(mode, bulk, orders, lease, proceed = () => true) {
         await withBulk(
             mode,
@@ -403,7 +407,8 @@ export const api = (function () {
                 observeRedraw(mode, bulk)
                 if (redraw) redraw.refresh = true
             },
-            lease
+            lease,
+            proceed
         )
     }
 
