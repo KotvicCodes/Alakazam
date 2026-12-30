@@ -377,17 +377,19 @@ export const api = (function () {
     // the same bulk click on several buildings, a number of times each, inside one mode
     // switch. For turning over hundreds of cheap buildings within a second, where
     // checking every click against a redraw would take ten. The caller has to be able
-    // to afford all of it, and has to look at the counts afterwards.
-    async function trade(mode, bulk, orders, lease) {
+    // to afford all of it, and has to look at the counts afterwards. `proceed` is asked
+    // before every click, and ends the trade there when it says no.
+    async function trade(mode, bulk, orders, lease, proceed = () => true) {
         await withBulk(
             mode,
             bulk,
             async token => {
-                for (const { index, times } of orders) {
+                clicking: for (const { index, times } of orders) {
                     const product = window.Alakazam.live.readProducts().find(p => p.index === index)
                     if (!product) continue
                     for (let i = 0; i < times; i++) {
                         if (!token.valid() || currentMode() !== mode || currentAmount() !== bulk) return
+                        if (!proceed()) break clicking
                         // the game may have replaced the node on the last click
                         const node = product.element.isConnected
                             ? product.element

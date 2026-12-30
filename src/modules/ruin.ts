@@ -63,6 +63,10 @@ export const api = (function () {
         return Date.now() - playerInStoreAt <= HANDS_OFF_MS
     }
 
+    function storeIsIdle() {
+        return !playerInStore()
+    }
+
     function active() {
         return buffs.active().find(b => b.effect?.key === 'devastation')
     }
@@ -141,15 +145,17 @@ export const api = (function () {
     }
 
     //* repay
-    // buys back whatever is still missing
+    // buys back whatever is still missing. The player can come into the store at any
+    // point of it, and the rest then waits for the next idle tick.
     async function repay(lease) {
         for (const bulk of BULKS.concat(1)) {
+            if (playerInStore()) break
             const orders = []
             for (const [index, target] of owed) {
                 const times = Math.floor((target - countOf(index)) / bulk)
                 if (times > 0) orders.push({ index, times })
             }
-            if (orders.length > 0) await act.store.trade('buy', bulk, orders, lease)
+            if (orders.length > 0) await act.store.trade('buy', bulk, orders, lease, storeIsIdle)
         }
         for (const [index, target] of owed) {
             if (!(countOf(index) < target) || Date.now() > owedUntil) owed.delete(index)
@@ -165,15 +171,14 @@ export const api = (function () {
         owedUntil = Date.now() + OWED_MS
         for (const bulk of BULKS) {
             const orders = chosen.sell.filter(b => b.bulk === bulk)
-            if (orders.length > 0) await act.store.trade('sell', bulk, orders, lease)
+            if (orders.length > 0) await act.store.trade('sell', bulk, orders, lease, storeIsIdle)
         }
         sold = 0
         for (const [index, count] of before) sold += Math.max(0, count - countOf(index)) || 0
         if (sold === 0) return
         casts++
         bonus += sold * chosen.each
-        // they may have come into the store since. Then the next tick buys them back
-        if (!playerInStore()) await repay(lease)
+        await repay(lease)
         // the save can be a minute behind the temple, and without the spirit this is
         // nothing but a bad trade
         if (!(await transactions.until(lease, active, BONUS_WAIT_MS)) && lease.valid()) {
