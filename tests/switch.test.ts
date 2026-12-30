@@ -170,3 +170,30 @@ test('nor when the player comes in while it is being written', async () => {
     assert.equal(await combo(paying, { opts: { storage }, prepare }), 0)
     assert.equal(mine(), false)
 })
+
+const DURING: [string, any[], any?][] = [
+    ['the click buff ends', [frenzy(0.1)]],
+    ['a Frenzy ends', [clicks()]],
+    ['a buff without a name comes in', [clicks(), frenzy(0.1), { key: '' }]],
+    ['most of the combo goes by', [clicks(0.9), frenzy(0.1)]],
+    ['an ascension begins', [clicks(), frenzy(0.1)], { phase: 'ascending' }]
+]
+for (const [what, after, ascend] of DURING) {
+    test(`nor when ${what} while it is being written`, async () => {
+        let written = 0
+        const prepare = h => {
+            const { flush } = h.A.store
+            h.A.store.flush = async () => {
+                written++
+                const ok = await flush()
+                h.A.buffs.active = () => after.map(b => ({ ...b, effect: b.key ? b : null }))
+                if (ascend) h.debug().ascend = ascend
+                return ok
+            }
+        }
+        // no income after the first try, so only what was measured before it could pay
+        const at = () => ({ buffs: [clicks(), frenzy(0.1)], rate: written ? 0 : 20000 })
+        assert.equal(await combo(at, { opts: { storage: storageFixture({}) }, prepare }), 0)
+        assert.ok(written > 0)
+    })
+}

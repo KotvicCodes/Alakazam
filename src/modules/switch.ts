@@ -122,6 +122,41 @@ export const api = (function () {
         last = { now, cookies }
     }
 
+    function ascending() {
+        const phase = window.__alakazam.ascend?.phase
+        return !!phase && phase !== 'watching'
+    }
+
+    // which buffs are running, or null while one of them could be anything
+    function names() {
+        const present = running()
+        return (
+            present &&
+            present
+                .map(b => b.key)
+                .sort()
+                .join()
+        )
+    }
+
+    //* pays
+    // whether the rest of the combo is worth the price, by the income measured so far.
+    // Never when that was measured under other buffs than there are now.
+    function pays() {
+        const present = running()
+        if (!present || names() !== sampledUnder || !save.trusted() || ascending()) return false
+        const { upgrades } = save.get()
+        const { cps } = live.readGlobals()
+        const { baseCps } = income.stats()
+        return weigh({
+            rate: rateOf(samples),
+            cps: income.grossCps(cps),
+            baseCps: income.grossCps(baseCps > 0 ? baseCps : cps),
+            seconds: secondsLeft(present, upgrades),
+            bonus: bonusOf(upgrades)
+        }).worth
+    }
+
     async function flip(from, to) {
         const button = crate(from)
         if (!button || !affordable(button)) return false
@@ -130,11 +165,12 @@ export const api = (function () {
         try {
             // A page closed right after the click has to know, so the note is written for
             // good before there is one. That takes a moment, in which the player may come
-            // in and the store may be drawn again.
+            // in, the store may be drawn again and the combo may end.
             if (to === ON) {
                 store.set(MINE_KEY, true)
                 const noted = await store.flush().catch(() => false)
-                if (!noted || !lease.valid() || crate(from) !== button || !affordable(button)) {
+                const same = crate(from) === button && affordable(button)
+                if (!noted || !lease.valid() || !same || !pays()) {
                     store.set(MINE_KEY, false)
                     return false
                 }
@@ -158,10 +194,8 @@ export const api = (function () {
             declined = pressedTo === ON
         }
         window.__alakazam.goldenSwitch = state()
-        const phase = window.__alakazam.ascend?.phase
-        if (on === null || (phase && phase !== 'watching')) return
+        if (on === null || ascending()) return
 
-        const upgrades = save.trusted() ? save.get().upgrades : null
         if (!clicksMultiplied()) {
             forget()
             claimedUntil = 0
@@ -171,26 +205,13 @@ export const api = (function () {
                 console.log('Alakazam: golden switch off, the combo is over')
             return
         }
-        if (on || declined || !upgrades || document.hidden) return
+        if (on || declined || !save.trusted() || document.hidden) return
 
-        const present = running()
-        if (!present) return
-        const { cookies, cps } = live.readGlobals()
-        const under = present
-            .map(b => b.key)
-            .sort()
-            .join()
-        sample(Date.now(), cookies, under)
-        const rate = rateOf(samples)
-        const { baseCps } = income.stats()
-        const { worth } = weigh({
-            rate,
-            cps: income.grossCps(cps),
-            baseCps: income.grossCps(baseCps > 0 ? baseCps : cps),
-            seconds: secondsLeft(present, upgrades),
-            bonus: bonusOf(upgrades)
-        })
-        claimedUntil = worth || rate === 0 ? Date.now() + CLAIM_MS : 0
+        const under = names()
+        if (under === null) return
+        sample(Date.now(), live.readGlobals().cookies, under)
+        const worth = pays()
+        claimedUntil = worth || rateOf(samples) === 0 ? Date.now() + CLAIM_MS : 0
         if (!worth || !(await flip(OFF, ON))) return
         claimedUntil = 0
         uses++
