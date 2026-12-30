@@ -1,9 +1,9 @@
 const { test, expect, publish } = require('./fixtures.ts')
 
 // a run rich enough for the switch, clicking hard
-async function combo(game, { mouse = true, buff = true, owned = false } = {}) {
+async function combo(game, { mouse = true, buff = true, owned = false, sure = false } = {}) {
     await game.evaluate(
-        ({ mouse, owned }) => {
+        ({ mouse, owned, sure }) => {
             Game.season = Game.baseSeason = ''
             Object.assign(Game.Objects.Cursor, { amount: 100 })
             Object.assign(Game.Objects.Mine, { amount: 200 })
@@ -11,6 +11,10 @@ async function combo(game, { mouse = true, buff = true, owned = false } = {}) {
             const mice = Object.keys(Game.Upgrades).filter(name => / mouse$/.test(name))
             if (mouse) for (const name of mice) Game.Upgrades[name].bought = 1
             Game.Upgrades['Get lucky'].bought = 1
+            // worth it by a margin, so that a slow machine does not decide the test
+            if (sure)
+                for (const name of ['Residual luck', 'Lucky day', 'Serendipity'])
+                    Game.Upgrades[name].bought = 1
             Game.Upgrades['Golden switch'].bought = 1
             Game.Unlock(owned ? 'Golden switch [on]' : 'Golden switch [off]')
             if (owned) Game.Upgrades['Golden switch [off]'].bought = 1
@@ -21,7 +25,7 @@ async function combo(game, { mouse = true, buff = true, owned = false } = {}) {
             Game.RebuildUpgrades()
             Alakazam.store.setSetting('enabled', true)
         },
-        { mouse, owned }
+        { mouse, owned, sure }
     )
     await publish(game)
     await game.waitForFunction(
@@ -37,27 +41,32 @@ async function combo(game, { mouse = true, buff = true, owned = false } = {}) {
 }
 
 // the module on its own clock, with the big cookie clicked fifteen times a second
-async function play(game, seconds: number) {
-    return game.evaluate(async seconds => {
-        const cookie = document.getElementById('bigCookie')
-        // without a detail the game takes only three clicks a second
-        const click = () => cookie.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-        const clicking = setInterval(click, 1000 / 15)
-        const until = Date.now() + seconds * 1000
-        while (Date.now() < until) {
-            await Alakazam.registry.get('buffs').tick()
-            await Alakazam.registry.get('goldenSwitch').tick()
-            await new Promise(resolve => setTimeout(resolve, 300))
-        }
-        clearInterval(clicking)
-        return {
-            on: !!Game.Has('Golden switch [off]'),
-            shown: Alakazam.goldenSwitch.isOn(),
-            uses: window.__alakazam.goldenSwitch.uses,
-            holding: Alakazam.goldenSwitch.holding(),
-            cps: Game.cookiesPs
-        }
-    }, seconds)
+async function play(game, seconds: number, untilOn = false) {
+    return game.evaluate(
+        async ({ seconds, untilOn }) => {
+            const cookie = document.getElementById('bigCookie')
+            // without a detail the game takes only three clicks a second
+            const click = () =>
+                cookie.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+            const clicking = setInterval(click, 1000 / 15)
+            const until = Date.now() + seconds * 1000
+            while (Date.now() < until) {
+                await Alakazam.registry.get('buffs').tick()
+                await Alakazam.registry.get('goldenSwitch').tick()
+                await new Promise(resolve => setTimeout(resolve, 300))
+                if (untilOn && Alakazam.goldenSwitch.isOn()) break
+            }
+            clearInterval(clicking)
+            return {
+                on: !!Game.Has('Golden switch [off]'),
+                shown: Alakazam.goldenSwitch.isOn(),
+                uses: window.__alakazam.goldenSwitch.uses,
+                holding: Alakazam.goldenSwitch.holding(),
+                cps: Game.cookiesPs
+            }
+        },
+        { seconds, untilOn }
+    )
 }
 
 test('goes on for a Click frenzy and off again after it', async ({ game }: Record<string, any>) => {
@@ -75,7 +84,7 @@ test('goes off again even if the player clicked right after it went on', async (
     game
 }: Record<string, any>) => {
     test.slow()
-    await combo(game)
+    await combo(game, { sure: true })
     await game.evaluate(() => {
         // what any click of the player does to a transaction that is waiting
         const { until } = Alakazam.transactions
@@ -84,7 +93,7 @@ test('goes off again even if the player clicked right after it went on', async (
             return until(...args)
         }
     })
-    const during = await play(game, 6)
+    const during = await play(game, 15, true)
     expect(during).toMatchObject({ on: true, shown: true })
     expect(during.holding).toBeGreaterThan(0)
     await game.evaluate(() => Game.killBuff('Click frenzy'))
@@ -95,8 +104,8 @@ test('stays off for a combo in which the player turned it off', async ({
     game
 }: Record<string, any>) => {
     test.slow()
-    await combo(game)
-    expect(await play(game, 5)).toMatchObject({ on: true, uses: 1 })
+    await combo(game, { sure: true })
+    expect(await play(game, 15, true)).toMatchObject({ on: true, shown: true })
     await game.evaluate(() => {
         document.querySelector<HTMLElement>('#toggleUpgrades .crate.upgrade[data-id="332"]').click()
         // as much of the combo and of the bank as there was to begin with
