@@ -164,7 +164,7 @@ export const api = (function () {
 
     async function cast(lease) {
         // by now the prices may be from before the player bought a hundred more
-        const chosen = await act.store.withBulk('buy', 1, choose, lease)
+        const chosen = await act.store.withBulk('buy', 1, choose, lease, storeIsIdle)
         if (!chosen || !lease.valid()) return
         const before = new Map<number, number>(chosen.sell.map(b => [b.index, countOf(b.index)]))
         for (const [index, count] of before) owed.set(index, count)
