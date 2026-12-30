@@ -18,6 +18,10 @@ async function combo(game, { mouse = true, buff = true, owned = false, sure = fa
             Game.Upgrades['Golden switch'].bought = 1
             Game.Unlock(owned ? 'Golden switch [on]' : 'Golden switch [off]')
             if (owned) Game.Upgrades['Golden switch [off]'].bought = 1
+            // the switch only goes on once the extension has written down that it did
+            window.chrome = {
+                storage: { local: { set: (_values, done) => done() } }
+            } as unknown as typeof window.chrome
             Game.CalculateGains()
             // about what the reserve keeps. A bank far larger is shown too coarsely to
             // see it grow

@@ -39,6 +39,8 @@ export const api = (function () {
         return document.querySelector<HTMLElement>(`#toggleUpgrades .crate.upgrade[data-id="${id}"]`)
     }
 
+    const affordable = button => button.classList.contains('enabled')
+
     //* isOn
     // null when the store does not say, which is always the case before the heavenly
     // upgrade that brings the switch
@@ -70,8 +72,9 @@ export const api = (function () {
             if (!event.isTrusted || !store.get(MINE_KEY, false)) return
             const button = (event.target as HTMLElement)?.closest?.('#toggleUpgrades .crate.upgrade')
             if (!button || (button !== crate(ON) && button !== crate(OFF))) return
-            if (!button.classList.contains('enabled')) return
+            if (!affordable(button)) return
             store.set(MINE_KEY, false)
+            store.flush().catch(() => {})
             declined = true
         },
         true
@@ -121,12 +124,21 @@ export const api = (function () {
 
     async function flip(from, to) {
         const button = crate(from)
-        if (!button || !button.classList.contains('enabled')) return false
+        if (!button || !affordable(button)) return false
         const lease = transactions.acquire('goldenSwitch')
         if (!lease) return false
         try {
-            // noted first: a page closed right after the click has to know
-            if (to === ON) store.set(MINE_KEY, true)
+            // A page closed right after the click has to know, so the note is written for
+            // good before there is one. That takes a moment, in which the player may come
+            // in and the store may be drawn again.
+            if (to === ON) {
+                store.set(MINE_KEY, true)
+                const noted = await store.flush().catch(() => false)
+                if (!noted || !lease.valid() || crate(from) !== button || !affordable(button)) {
+                    store.set(MINE_KEY, false)
+                    return false
+                }
+            }
             pressedAt = Date.now()
             pressedTo = to
             lease.ctx.input('simulateClick', button)

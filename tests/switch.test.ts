@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { boot } = require('./harness')
+const { storageFixture } = require('./storage')
 
 const { A } = boot({})
 const S = A.strategy.goldenSwitch
@@ -69,9 +70,9 @@ test('the reserve holds while a combo borrows the switch, and not while golden c
 //* combo
 // the module over six seconds of a combo, on a page that has the switch in the store.
 // `at` gives the buffs and the income of every tick. Returns how often it was pressed.
-async function combo(at) {
+async function combo(at, { opts = {}, prepare = (_h, _button) => {} }: Record<string, any> = {}) {
     const { El } = require('./dom')
-    const h = boot()
+    const h = boot(opts)
     let now = 1750000000000
     h.ctx.Date = class extends Date {
         static now() {
@@ -90,6 +91,7 @@ async function combo(at) {
     h.A.income.stats = () => ({ baseCps: 1 })
     h.A.live.readGlobals = () => ({ cookies, cps: 7 })
     h.A.buffs.active = () => present.map(b => ({ ...b, effect: b.key ? b : null }))
+    prepare(h, button)
     for (let tick = 0; tick < 12; tick++) {
         const { buffs, rate } = at(tick)
         present = buffs
@@ -122,4 +124,49 @@ test('what the switch needs is kept from every purchase, not only from the first
     assert.equal(h.A.purchase.buildView().cookies, 60)
     // 50 were spent, and the counter has yet to show it
     assert.equal(h.A.purchase.buildView(50).cookies, 10)
+})
+
+const paying = () => ({ buffs: [clicks()], rate: 20000 })
+const noted = storage =>
+    Object.entries<any>(storage.disk).some(
+        ([key, record]) => key.endsWith(':goldenSwitchOn') && record.value === true
+    )
+
+test('the switch is written down as borrowed before it is pressed', async () => {
+    const storage = storageFixture({})
+    const seen = []
+    const prepare = (_h, button) => button.addEventListener('click', () => seen.push(noted(storage)))
+    assert.ok((await combo(paying, { opts: { storage }, prepare })) > 0)
+    assert.equal(seen[0], true)
+})
+
+test('nothing is pressed when that cannot be written down', async () => {
+    const storage = storageFixture({})
+    const set = storage.chrome
+    storage.chrome = () => {
+        const chrome = set()
+        const write = chrome.storage.local.set
+        chrome.storage.local.set = (values, done) => {
+            storage.failNext('set')
+            write(values, done)
+        }
+        return chrome
+    }
+    assert.equal(await combo(paying, { opts: { storage } }), 0)
+})
+
+test('nor when the player comes in while it is being written', async () => {
+    const storage = storageFixture({})
+    let mine
+    const prepare = h => {
+        const { flush } = h.A.store
+        h.A.store.flush = async () => {
+            const ok = await flush()
+            h.A.transactions.cancel()
+            return ok
+        }
+        mine = () => h.A.store.get('goldenSwitchOn', false)
+    }
+    assert.equal(await combo(paying, { opts: { storage }, prepare }), 0)
+    assert.equal(mine(), false)
 })
