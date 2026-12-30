@@ -435,6 +435,23 @@ test('what Godzamok added is taken out for as long as it is in the measurement',
     near(clicks.plainClickCps(), 2000)
 })
 
+test('a bonus is taken out of the sample it was in, not out of the average', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    clicks.setMultiplier(1, 3)
+    clicks.record(600)
+    m.advance(60000)
+    m.write({ cookieClicks: 600, handmadeCookies: 18000 })
+    // a click is worth a tenth of what it was, and the bonus is over
+    clicks.setMultiplier(1)
+    clicks.record(600)
+    m.advance(60000)
+    m.write({ cookieClicks: 1200, handmadeCookies: 18600 })
+    assert.ok(Math.abs(clicks.clickCps() - 184) < 1e-9)
+    assert.ok(Math.abs(clicks.unboostedClickCps() - 64) < 1e-9)
+    assert.ok(Math.abs(clicks.plainClickCps() - 64) < 1e-9)
+})
+
 test('a multiplier nobody clicked through does not count', () => {
     const m = meter()
     const clicks = m.h.A.clicks

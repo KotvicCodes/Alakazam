@@ -117,7 +117,7 @@ test('a debt waits until the player is done with the store', async ({ game }: Re
     expect((await state(game)).mines).toBe(137)
 })
 
-test('a pointer that enters the store during a sale holds the purchase back', async ({
+test('a pointer that enters the store during a sale ends it and holds the purchase back', async ({
     game
 }: Record<string, any>) => {
     await late(game)
@@ -150,7 +150,47 @@ test('a pointer that enters the store during a sale holds the purchase back', as
         window.releaseSale()
         await window.pendingSale
     })
-    expect(await state(game)).toMatchObject({ mines: 37, bonus: expect.closeTo(1.8, 6) })
+    // the factories were next, and are not sold any more
+    expect(await state(game)).toMatchObject({ mines: 37, factories: 85, bonus: 1 })
+    await game.evaluate(async () => {
+        const now = Date.now
+        Date.now = () => now() + 6000
+        await Alakazam.registry.get('ruin').tick()
+    })
+    expect(await state(game)).toMatchObject({ mines: 137, factories: 85, mode: 1, bulk: 1 })
+})
+
+test('a pointer that enters the store during the purchase stops it there', async ({
+    game
+}: Record<string, any>) => {
+    await late(game)
+    await game.evaluate(() => {
+        window.pointerMoved = new Promise(resolve => {
+            window.releaseSale = resolve
+        })
+        // the mines are back, and the factories wait for the store to redraw in tens
+        const { transactions } = Alakazam
+        const until = transactions.until
+        window.saleReached = new Promise<void>(resolve => {
+            transactions.until = async (...args) => {
+                const result = await until(...args)
+                if (Game.buyMode === 1 && Game.buyBulk === 10) {
+                    transactions.until = until
+                    resolve()
+                    await window.pointerMoved
+                }
+                return result
+            }
+        })
+        window.pendingSale = Alakazam.registry.get('ruin').tick()
+    })
+    await game.evaluate(() => window.saleReached)
+    await game.hover('#product3')
+    await game.evaluate(async () => {
+        window.releaseSale()
+        await window.pendingSale
+    })
+    expect(await state(game)).toMatchObject({ mines: 137, factories: 5 })
     await game.evaluate(async () => {
         const now = Date.now
         Date.now = () => now() + 6000
