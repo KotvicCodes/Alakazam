@@ -116,20 +116,71 @@ test('stays off for a combo in which the player turned it off', async ({
     expect(await play(game, 6)).toMatchObject({ on: false, shown: false, uses: 1 })
 })
 
+test('sets aside the whole price while wrinklers are eating', async ({ game }: Record<string, any>) => {
+    await combo(game, { buff: false, owned: true })
+    await game.evaluate(() => {
+        Alakazam.store.set('goldenSwitchOn', true)
+        for (const wrinkler of Game.wrinklers.slice(0, 9)) {
+            wrinkler.phase = 2
+            wrinkler.close = 1
+            wrinkler.hp = 3
+        }
+        Game.CalculateGains()
+    })
+    await publish(game)
+    await game.waitForFunction(() =>
+        document.getElementById('cookiesPerSecond').classList.contains('wrinkled')
+    )
+    const share = await game.evaluate(
+        () => Alakazam.goldenSwitch.holding() / Game.Upgrades['Golden switch [on]'].getPrice()
+    )
+    expect(share).toBeCloseTo(1, 1)
+})
+
+test('a switch clicked by hand belongs to the player, whatever is turned off', async ({
+    game
+}: Record<string, any>) => {
+    test.slow()
+    await combo(game, { buff: false, owned: true })
+    await game.evaluate(() => {
+        Alakazam.store.set('goldenSwitchOn', true)
+        Alakazam.store.setSetting('goldenSwitch', false)
+    })
+    // the module is not looking while it goes off and on again
+    for (const id of [332, 331]) {
+        await game.locator(`#toggleUpgrades .crate.upgrade.enabled[data-id="${id}"]`).click()
+        await game.waitForFunction(
+            id => !document.querySelector(`#toggleUpgrades .crate.upgrade[data-id="${id}"]`),
+            id
+        )
+    }
+    await game.evaluate(() => Alakazam.store.setSetting('goldenSwitch', true))
+    expect(await play(game, 2)).toMatchObject({ on: true, shown: true, holding: 0 })
+    expect(await game.evaluate(() => Alakazam.goldenSwitch.state())).toEqual({
+        on: true,
+        mine: false,
+        uses: 0
+    })
+})
+
 test("is the player's while the module is turned off", async ({ game }: Record<string, any>) => {
     await combo(game, { buff: false, owned: true })
     const read = await game.evaluate(() => {
         const { goldenSwitch, store } = Alakazam
         store.set('goldenSwitchOn', true)
-        const now = () => ({ holds: goldenSwitch.holding() > 0, goldensOff: goldenSwitch.goldensOff() })
+        const now = () => ({
+            holds: goldenSwitch.holding() > 0,
+            goldensOff: goldenSwitch.goldensOff(),
+            mine: goldenSwitch.state().mine
+        })
         const managed = now()
         store.setSetting('goldenSwitch', false)
         return { managed, off: now() }
     })
     expect(read).toEqual({
-        managed: { holds: true, goldensOff: false },
+        managed: { holds: true, goldensOff: false, mine: true },
         // nothing will turn it back, so nothing is set aside for that
-        off: { holds: false, goldensOff: true }
+        off: { holds: false, goldensOff: true, mine: false }
     })
 })
 

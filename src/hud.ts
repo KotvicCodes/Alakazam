@@ -401,10 +401,11 @@ export const api = (function () {
             row('turned over', `${debug.ruin.sold} buildings`)
         }
 
-        if (debug.goldenSwitch && (debug.goldenSwitch.mine || debug.goldenSwitch.uses > 0)) {
+        const golden = window.Alakazam.goldenSwitch.state()
+        if (golden.mine || golden.uses > 0) {
             section('golden switch')
-            row('now', debug.goldenSwitch.mine ? 'on for a combo' : debug.goldenSwitch.on ? 'on' : 'off')
-            row('combos', debug.goldenSwitch.uses)
+            row('now', golden.mine ? 'on for a combo' : golden.on ? 'on' : 'off')
+            row('combos', golden.uses)
         }
 
         if (debug.seasons && (debug.seasons.season || debug.seasons.santa !== null)) {

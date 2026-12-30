@@ -26,6 +26,19 @@ test('time left comes from the click buff that ends first', () => {
     assert.equal(S.secondsLeft([{ key: 'elder frenzy', progress: 0 }], []), 0)
 })
 
+test('a production buff that ends first cuts the time short', () => {
+    const frenzy = (progress, key = 'frenzy') => ({ key, production: true, progress })
+    assert.equal(S.secondsLeft([clicks(), frenzy(0)], []), 13)
+    assert.ok(Math.abs(S.secondsLeft([clicks(), frenzy(0.9)], []) - 7.7) < 1e-9)
+    assert.ok(Math.abs(S.secondsLeft([clicks(), frenzy(0.9)], owning(86)) - 15.4) < 1e-9)
+    // the effect of a building, which goes by twenty names
+    assert.ok(Math.abs(S.secondsLeft([clicks(), frenzy(0.9, 'ore vein')], []) - 3) < 1e-9)
+    // Godzamok's does not get any longer
+    assert.equal(S.secondsLeft([clicks(), { key: 'devastation', progress: 0.5 }], owning(86)), 5)
+    // the end of a Clot only makes things better
+    assert.equal(S.secondsLeft([clicks(), { key: 'clot', production: false, progress: 0.9 }], []), 13)
+})
+
 test('a lump sum does not pass for income, not even spread over two samples', () => {
     assert.equal(S.rateOf([5000, 5000]), 0)
     assert.equal(S.rateOf([900000, 700000, 5000]), 5000)
@@ -51,6 +64,55 @@ test('the reserve holds while a combo borrows the switch, and not while golden c
     assert.equal(model(run), null)
     assert.notEqual(model({ ...run, goldensOff: false }), null)
     assert.equal(model({ upgrades: [], baseCps: 1000, goldensOff: true }), null)
+})
+
+//* combo
+// the module over six seconds of a combo, on a page that has the switch in the store.
+// `at` gives the buffs and the income of every tick. Returns how often it was pressed.
+async function combo(at) {
+    const { El } = require('./dom')
+    const h = boot()
+    let now = 1750000000000
+    h.ctx.Date = class extends Date {
+        static now() {
+            return now
+        }
+    }
+    const button = new El('div', { class: 'crate upgrade enabled' })
+    button.setAttribute('data-id', '331')
+    h.game.doc.getElementById('toggleUpgrades').append(button)
+    let cookies = 1e9
+    let present = []
+    // the store of this page never redraws
+    h.A.transactions.until = async (_lease, read) => read()
+    h.A.save.trusted = () => true
+    h.A.save.get = () => ({ upgrades: [], scalars: {} })
+    h.A.income.stats = () => ({ baseCps: 1 })
+    h.A.live.readGlobals = () => ({ cookies, cps: 7 })
+    h.A.buffs.active = () => present.map(b => ({ ...b, effect: b.key ? b : null }))
+    for (let tick = 0; tick < 12; tick++) {
+        const { buffs, rate } = at(tick)
+        present = buffs
+        await h.A.registry.get('goldenSwitch').tick()
+        now += 500
+        cookies += rate / 2
+    }
+    return button.events.filter(type => type === 'click').length
+}
+const frenzy = progress => ({ key: 'frenzy', production: true, progress })
+
+test('a combo whose Frenzy is about to end does not pay for the switch', async () => {
+    const rate = 20000
+    assert.ok((await combo(() => ({ buffs: [clicks(), frenzy(0.1)], rate }))) > 0)
+    // it ends after two seconds, and the clicks go on at a seventh. The income from
+    // before must not count for after it either.
+    const ending = tick =>
+        tick < 5 ? { buffs: [clicks(), frenzy(0.97)], rate } : { buffs: [clicks()], rate: rate / 7 }
+    assert.equal(await combo(ending), 0)
+})
+
+test('nothing is paid while a buff could be anything', async () => {
+    assert.equal(await combo(() => ({ buffs: [clicks(), { key: '' }], rate: 20000 })), 0)
 })
 
 test('what the switch needs is kept from every purchase, not only from the first', () => {

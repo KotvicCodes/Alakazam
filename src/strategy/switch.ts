@@ -22,7 +22,25 @@ export const api = (function () {
     const PRICE_S = 3600
 
     // what the game grants before anything makes it longer
-    const LASTS_S = { 'click frenzy': 13, dragonflight: 10 }
+    const CLICKS_S = { 'click frenzy': 13, dragonflight: 10 }
+    // everything else that speeds up the bank, for as long as it lasts
+    const RATE_S = {
+        ...CLICKS_S,
+        frenzy: 77,
+        'elder frenzy': 6,
+        'dragon harvest': 60,
+        'cookie storm': 7,
+        'cursed finger': 10
+    }
+    const BUILDING_S = 30
+    // and what Get lucky does not make any longer
+    const FIXED_S = {
+        devastation: 10,
+        'sugar frenzy': 3600,
+        'loan 1': 2 * 3600,
+        'loan 2': 40,
+        'loan 3': 48 * 3600
+    }
 
     // what it earns has to cover the price this many times over: the buff may be cut
     // short, and a smaller bank makes the next Lucky smaller
@@ -37,14 +55,22 @@ export const api = (function () {
         return BONUS + LUCK_BONUS * LUCK.filter(id => has(upgrades, id)).length
     }
 
+    //* lasts
+    // seconds a buff runs for at the least, or NaN when its end makes nothing slower
+    function lasts({ key, production }, upgrades) {
+        const lucky = has(upgrades, GET_LUCKY) ? 2 : 1
+        return FIXED_S[key] ?? (RATE_S[key] ?? (production ? BUILDING_S : NaN)) * lucky
+    }
+
     //* secondsLeft
-    // how long clicks stay multiplied, at the least. With two buffs running it is the
-    // one that ends first, since what is measured is both of them together.
+    // How long the bank keeps filling as fast as it does now, at the least, or 0 when
+    // clicks are not multiplied. What is measured is every buff together, so the one that
+    // ends first decides, whether it is about clicks or not.
     function secondsLeft(buffs, upgrades) {
-        const left = buffs
-            .filter(b => LASTS_S[b.key])
-            .map(b => LASTS_S[b.key] * (has(upgrades, GET_LUCKY) ? 2 : 1) * (1 - b.progress))
-        return left.length > 0 ? Math.min(...left) : 0
+        if (!buffs.some(b => CLICKS_S[b.key])) return 0
+        return Math.min(
+            ...buffs.map(b => lasts(b, upgrades) * (1 - b.progress)).filter(left => !Number.isNaN(left))
+        )
     }
 
     //* rateOf

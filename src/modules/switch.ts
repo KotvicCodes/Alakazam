@@ -24,6 +24,8 @@ export const api = (function () {
 
     let samples = []
     let last = null
+    // the buffs that the samples were taken under
+    let sampledUnder = ''
     let uses = 0
     let claimedUntil = 0
     // when the switch was last pressed, and which way. The page says nothing for sure
@@ -54,10 +56,35 @@ export const api = (function () {
         return managed() && isOn() === true
     }
 
+    //* state
+    // read off the page, since nothing ticks while the module is off
+    function state() {
+        return { on: isOn(), mine: mine(), uses }
+    }
+
+    // Whoever clicks the switch by hand has it from then on, whether the module is on or
+    // not. It would not notice one that went off and on again.
+    document.addEventListener(
+        'click',
+        event => {
+            if (!event.isTrusted || !store.get(MINE_KEY, false)) return
+            const button = (event.target as HTMLElement)?.closest?.('#toggleUpgrades .crate.upgrade')
+            if (!button || (button !== crate(ON) && button !== crate(OFF))) return
+            if (!button.classList.contains('enabled')) return
+            store.set(MINE_KEY, false)
+            declined = true
+        },
+        true
+    )
+
+    // The switch is priced on production before the wrinklers take their share, and the
+    // counter shows what they leave.
+    const price = cps => PRICE_S * income.grossCps(cps)
+
     //* holding
     // what turning it off again is going to cost, so that nothing else spends it
     function holding() {
-        return mine() ? PRICE_S * live.readGlobals().cps : 0
+        return mine() ? price(live.readGlobals().cps) : 0
     }
 
     //* claiming
@@ -74,14 +101,20 @@ export const api = (function () {
         return on === null ? undefined : on && !managed()
     }
 
-    function clickBuffs() {
-        return buffs
-            .active()
-            .filter(b => b.effect)
-            .map(b => ({ key: b.effect.key, progress: b.progress }))
+    // every buff on the page, or null while one of them could be anything
+    function running() {
+        const active = buffs.active()
+        if (!active.every(b => b.effect)) return null
+        return active.map(b => ({ ...b.effect, progress: b.progress }))
     }
 
-    function sample(now, cookies) {
+    const clicksMultiplied = () =>
+        buffs.active().some(b => b.effect && secondsLeft([{ ...b.effect, progress: 0 }], null) > 0)
+
+    // Income from before a buff came or went says nothing about what comes in now.
+    function sample(now, cookies, under) {
+        if (under !== sampledUnder) forget()
+        sampledUnder = under
         if (last && now > last.now) samples.push((cookies - last.cookies) / ((now - last.now) / 1000))
         last = { now, cookies }
     }
@@ -112,15 +145,13 @@ export const api = (function () {
             store.set(MINE_KEY, false)
             declined = pressedTo === ON
         }
-        window.__alakazam.goldenSwitch = { on, mine: mine(), uses }
+        window.__alakazam.goldenSwitch = state()
         const phase = window.__alakazam.ascend?.phase
         if (on === null || (phase && phase !== 'watching')) return
 
         const upgrades = save.trusted() ? save.get().upgrades : null
-        const seconds = secondsLeft(clickBuffs(), upgrades)
-        if (seconds === 0) {
-            samples = []
-            last = null
+        if (!clicksMultiplied()) {
+            forget()
             claimedUntil = 0
             declined = false
             // the way back is an hour of production too, and a Frenzy makes that seven
@@ -130,15 +161,21 @@ export const api = (function () {
         }
         if (on || declined || !upgrades || document.hidden) return
 
+        const present = running()
+        if (!present) return
         const { cookies, cps } = live.readGlobals()
-        sample(Date.now(), cookies)
+        const under = present
+            .map(b => b.key)
+            .sort()
+            .join()
+        sample(Date.now(), cookies, under)
         const rate = rateOf(samples)
         const { baseCps } = income.stats()
         const { worth } = weigh({
             rate,
-            cps,
-            baseCps: baseCps > 0 ? baseCps : cps,
-            seconds,
+            cps: income.grossCps(cps),
+            baseCps: income.grossCps(baseCps > 0 ? baseCps : cps),
+            seconds: secondsLeft(present, upgrades),
             bonus: bonusOf(upgrades)
         })
         claimedUntil = worth || rate === 0 ? Date.now() + CLAIM_MS : 0
@@ -148,15 +185,19 @@ export const api = (function () {
         console.log('Alakazam: golden switch on for the combo')
     }
 
-    function reset() {
+    function forget() {
         samples = []
         last = null
+    }
+
+    function reset() {
+        forget()
         claimedUntil = 0
         declined = false
     }
 
     registry.register({ name: 'goldenSwitch', interval: INTERVAL_MS, reset, tick })
 
-    return { isOn, holding, claiming, goldensOff }
+    return { isOn, state, holding, claiming, goldensOff }
 })()
 window.Alakazam.goldenSwitch = api
