@@ -117,58 +117,72 @@ test('a debt waits until the player is done with the store', async ({ game }: Re
     expect((await state(game)).mines).toBe(137)
 })
 
-test('a pointer that enters the store during a sale ends it and holds the purchase back', async ({
-    game
-}: Record<string, any>) => {
-    await late(game)
-    await game.evaluate(() => {
-        const mine = Game.Objects.Mine
-        const sell = mine.sell
-        window.saleReached = new Promise<void>(resolve => {
-            mine.sell = function (...args) {
-                sell.apply(this, args)
-                mine.sell = sell
-                resolve()
+for (const [mode, bulk] of [
+    [1, 1],
+    [-1, 100]
+]) {
+    test(`a pointer that enters a store on ${mode === 1 ? 'buy' : 'sell'} ${bulk} during a sale ends it and holds the purchase back`, async ({
+        game
+    }: Record<string, any>) => {
+        await late(game)
+        await game.evaluate(async sells => {
+            if (sells) {
+                // the prices are read once while there is nothing to sell for, and then the
+                // player leaves the store like this
+                Alakazam.store.setSetting('autoclick', false)
+                await Alakazam.registry.get('ruin').tick()
+                Alakazam.store.setSetting('autoclick', true)
+                Game.storeBulkButton(1)
+                Game.storeBulkButton(4)
             }
+            const mine = Game.Objects.Mine
+            const sell = mine.sell
+            window.saleReached = new Promise<void>(resolve => {
+                mine.sell = function (...args) {
+                    sell.apply(this, args)
+                    mine.sell = sell
+                    resolve()
+                }
+            })
+            // the sale goes on for as long as it takes the pointer to get there
+            const { store } = Alakazam.act
+            const trade = store.trade
+            store.trade = async (...args) => {
+                await trade(...args)
+                store.trade = trade
+                await window.pointerMoved
+            }
+            window.pointerMoved = new Promise(resolve => {
+                window.releaseSale = resolve
+            })
+            window.pendingSale = Alakazam.registry.get('ruin').tick()
+        }, mode === -1)
+        await game.evaluate(() => window.saleReached)
+        await game.hover('#product3')
+        const pressed = await game.evaluate(async () => {
+            const pressed = []
+            const press = Game.storeBulkButton
+            Game.storeBulkButton = id => {
+                pressed.push(id)
+                press(id)
+            }
+            window.releaseSale()
+            await window.pendingSale
+            Game.storeBulkButton = press
+            return pressed
         })
-        // the sale goes on for as long as it takes the pointer to get there
-        const { store } = Alakazam.act
-        const trade = store.trade
-        store.trade = async (...args) => {
-            await trade(...args)
-            store.trade = trade
-            await window.pointerMoved
-        }
-        window.pointerMoved = new Promise(resolve => {
-            window.releaseSale = resolve
+        // with the pointer in there, a store set to sell would sell on a click
+        expect(pressed).toEqual([])
+        // the factories were next, and are not sold any more
+        expect(await state(game)).toMatchObject({ mines: 37, factories: 85, bonus: 1 })
+        await game.evaluate(async () => {
+            const now = Date.now
+            Date.now = () => now() + 6000
+            await Alakazam.registry.get('ruin').tick()
         })
-        window.pendingSale = Alakazam.registry.get('ruin').tick()
+        expect(await state(game)).toMatchObject({ mines: 137, factories: 85, mode, bulk })
     })
-    await game.evaluate(() => window.saleReached)
-    await game.hover('#product3')
-    const pressed = await game.evaluate(async () => {
-        const pressed = []
-        const press = Game.storeBulkButton
-        Game.storeBulkButton = id => {
-            pressed.push(id)
-            press(id)
-        }
-        window.releaseSale()
-        await window.pendingSale
-        Game.storeBulkButton = press
-        return pressed
-    })
-    // with the pointer in there, a store set to sell would sell on a click
-    expect(pressed).toEqual([])
-    // the factories were next, and are not sold any more
-    expect(await state(game)).toMatchObject({ mines: 37, factories: 85, bonus: 1 })
-    await game.evaluate(async () => {
-        const now = Date.now
-        Date.now = () => now() + 6000
-        await Alakazam.registry.get('ruin').tick()
-    })
-    expect(await state(game)).toMatchObject({ mines: 137, factories: 85, mode: 1, bulk: 1 })
-})
+}
 
 test('a pointer that enters the store during the purchase stops it there', async ({
     game
