@@ -1,6 +1,6 @@
 {
     "name": "alakazam",
-    "version": "1.4.7",
+    "version": "1.4.8",
     "description": "Analyzes and optimizes Cookie Clicker strategy",
     "scripts": {
         "test": "npm run build && tsx scripts/test-unit.ts",

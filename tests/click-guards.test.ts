@@ -390,6 +390,81 @@ test('reused buff instance ids do not retain a previous node identity', async ()
     assert.equal(h.A.buffs.hasProductionBuff(), true)
 })
 
+test('plain click income leaves out what multiplied the clicks', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    // half of the minute at five times the usual income, so three times on average
+    clicks.setMultiplier(5)
+    clicks.record(300)
+    m.advance(30000)
+    clicks.setMultiplier(1)
+    clicks.record(300)
+    m.advance(30000)
+    m.write({ cookieClicks: 600, handmadeCookies: 180000 })
+    assert.equal(clicks.clickCps(), 3000)
+    assert.equal(clicks.plainClickCps(), 1000)
+    // the averages move together, so the answer stays put
+    clicks.record(600)
+    m.advance(60000)
+    m.write({ cookieClicks: 1200, handmadeCookies: 240000 })
+    assert.ok(clicks.clickCps() < 3000)
+    assert.ok(Math.abs(clicks.plainClickCps() - 1000) < 1e-6)
+})
+
+test('what Godzamok added is taken out for as long as it is in the measurement', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    const near = (a, b) => assert.ok(Math.abs(a / b - 1) < 1e-9, `${a} is not ${b}`)
+    // a whole minute of three times the clicks, a third of it during a doubled buff
+    clicks.setMultiplier(2, 3)
+    clicks.record(200)
+    clicks.setMultiplier(1, 3)
+    clicks.record(400)
+    m.advance(60000)
+    m.write({ cookieClicks: 600, handmadeCookies: 480000 })
+    assert.equal(clicks.clickCps(), 8000)
+    near(clicks.unboostedClickCps(), 8000 / 3)
+    near(clicks.plainClickCps(), 2000)
+    // the spirit is let go, but the average still remembers it
+    clicks.setMultiplier(1)
+    clicks.record(600)
+    m.advance(60000)
+    m.write({ cookieClicks: 1200, handmadeCookies: 600000 })
+    near(clicks.clickCps(), 8000 * 0.6 + 2000 * 0.4)
+    near(clicks.unboostedClickCps(), (8000 / 3) * 0.6 + 2000 * 0.4)
+    near(clicks.plainClickCps(), 2000)
+})
+
+test('a bonus is taken out of the sample it was in, not out of the average', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    clicks.setMultiplier(1, 3)
+    clicks.record(600)
+    m.advance(60000)
+    m.write({ cookieClicks: 600, handmadeCookies: 18000 })
+    // a click is worth a tenth of what it was, and the bonus is over
+    clicks.setMultiplier(1)
+    clicks.record(600)
+    m.advance(60000)
+    m.write({ cookieClicks: 1200, handmadeCookies: 18600 })
+    assert.ok(Math.abs(clicks.clickCps() - 184) < 1e-9)
+    assert.ok(Math.abs(clicks.unboostedClickCps() - 64) < 1e-9)
+    assert.ok(Math.abs(clicks.plainClickCps() - 64) < 1e-9)
+})
+
+test('a multiplier nobody clicked through does not count', () => {
+    const m = meter()
+    const clicks = m.h.A.clicks
+    clicks.setMultiplier(777)
+    m.advance(13000)
+    clicks.setMultiplier(1)
+    clicks.record(470)
+    m.advance(47000)
+    m.write({ cookieClicks: 470, handmadeCookies: 70500 })
+    assert.equal(clicks.clickCps(), 1175)
+    assert.equal(clicks.plainClickCps(), 1175)
+})
+
 test('lifecycle reset hook clears estimates before the next measurement tick', () => {
     const m = meter()
     m.advance(60000)

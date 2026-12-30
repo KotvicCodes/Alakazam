@@ -19,6 +19,7 @@ export const api = (function () {
         lumps: true,
         grimoire: true,
         pantheon: true,
+        ruin: true,
         dragon: true,
         garden: true,
         achievements: true,

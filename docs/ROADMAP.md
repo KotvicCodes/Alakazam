@@ -97,8 +97,10 @@ The stack, roughly in the order it is assembled:
 2. Turn on the Golden Switch, then take the loans.
 3. Cast Force the Hand of Fate for the Click Frenzy lined up in it (built, item 6).
 4. Switch the dragon's auras to production ones.
-5. Sell every building contributing under a couple of percent of total output, for
-   Godzamok's click bonus, which scales with buildings sold.
+5. Sell the cheap buildings for Godzamok's click bonus and buy them back (built,
+   `strategy/ruin.ts` and `modules/ruin.ts`, v1.4.8). That runs all the time and not
+   only in a combo, because it pays for itself without one. Sales inside the same
+   ten seconds add up, so it repeats them during a Click frenzy.
 6. Click for the duration.
 
 **What Alakazam already has.** Buff detection by name in `measure/live.js`, spell
@@ -107,9 +109,7 @@ mode restore in `act/store.js`, and Godzamok’s effect data in `data/gods.js`. 
 current Pantheon module scores layouts using measured income; presets are the fallback while measurements
 are unavailable.
 
-**What it needs.** An orchestrator that sequences those, and a way to decide which
-buildings are worth sacrificing. Buying everything back afterwards is a matter of
-letting the drain loop run.
+**What it needs.** An orchestrator that sequences those.
 
 ---
 

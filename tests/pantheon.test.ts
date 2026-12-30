@@ -98,11 +98,28 @@ test('Supreme Intellect promotes every slot, for better and for worse', () => {
     assert.ok(S.score(layout, { ...IDLE_RUN, promoted: true }).gain < S.score(layout, IDLE_RUN).gain)
 })
 
-test('a spirit that needs something Alakazam does not do is worth nothing', () => {
+test('Godzamok is worth what turning over cheap buildings brings in', () => {
     const S = boot({}).A.strategy.pantheon
-    const godzamok = S.score([GODZAMOK, -1, -1], IDLE_RUN)
-    assert.equal(godzamok.gain, 0)
-    assert.match(godzamok.terms[0].why, /selling combo/)
+    const idle = S.score([GODZAMOK, -1, -1], IDLE_RUN)
+    assert.equal(idle.gain, 0)
+    assert.match(idle.terms[0].why, /cheap enough/)
+
+    const ruin = [4e12, 2e12, 1e12].map(net => ({ gross: 1.5 * net, net }))
+    const run = { ...IDLE_RUN, ruin }
+    assert.equal(S.score([GODZAMOK, -1, -1], run).gain, 4e12)
+    assert.equal(S.score([-1, -1, GODZAMOK], run).gain, 1e12)
+    assert.equal(S.score([-1, -1, GODZAMOK], { ...run, promoted: true }).gain, 2e12)
+    assert.equal(S.best(run).slots[0], GODZAMOK)
+})
+
+test('Muridal is worth more next to Godzamok', () => {
+    const S = boot({}).A.strategy.pantheon
+    const ruin = [4e12, 2e12, 1e12].map(net => ({ gross: 1.5 * net, net }))
+    const run = { ...IDLE_RUN, ruin }
+    const apart = S.score([GODZAMOK, -1, -1], run).gain + S.score([-1, MURIDAL, -1], run).gain
+    // ten percent of every cookie the bonus brings in. The sales cost the same either way
+    const together = S.score([GODZAMOK, MURIDAL, -1], run).gain
+    assert.ok(Math.abs(together - apart - 0.1 * 6e12) < 1e-6 * together)
 })
 
 test('Cyclius is scored at its current phase but never chosen', () => {
@@ -153,6 +170,30 @@ test('a layout barely better than the one slotted does not spend a swap', async 
     const same = S.score(best.slots, inputs)
     assert.equal(best.gain - same.gain, 0)
     assert.equal(same.moving, false, 'and nothing in it is a moving target')
+})
+
+test('an old Godzamok bonus is left out of the clicks after selling is turned off', async () => {
+    const h = await settle(await ready(pantheonBoot({ swaps: 3 })))
+    const { clicks, store, pantheon } = h.A
+    // three times the clicks for the whole interval between two saves
+    const { savedAt, revision } = h.A.save.stats()
+    clicks.reset()
+    const scalars = { ...h.A.save.get().scalars, cookieClicks: 1000, handmadeCookies: 1e6 }
+    const saved = { ...h.A.save.get(), scalars }
+    let meta = { ...h.A.save.stats(), savedAt, revision: revision + 1 }
+    h.A.save.get = () => saved
+    h.A.save.stats = () => meta
+    clicks.setMultiplier(1, 3)
+    h.A.registry.get('clicks').tick()
+    clicks.record(600)
+    meta = { ...meta, savedAt: savedAt + 1000, revision: revision + 2 }
+    saved.scalars = { ...scalars, cookieClicks: 1600, handmadeCookies: 4e6 }
+    h.A.registry.get('clicks').tick()
+    assert.equal(clicks.clickCps(), 3e6)
+    store.setSetting('ruin', false)
+    const inputs = pantheon.scoringState()
+    assert.equal(inputs.clickCps, 1e6)
+    assert.ok(inputs.ruin.every(tier => tier.gross === 0 && tier.net === 0))
 })
 
 test('what the temple is wearing is scored the same way as what it could wear', async () => {

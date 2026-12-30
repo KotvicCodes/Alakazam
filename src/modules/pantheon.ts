@@ -48,13 +48,16 @@ export const api = (function () {
     // it to find out what Supreme Intellect would be worth in here.
     function scoringState() {
         const measured = income.stats()
+        const { ruin, clicks } = window.Alakazam
         const scalars = (save.get() || {}).scalars || {}
         const promoted =
             scalars.dragonAura === SUPREME_INTELLECT || scalars.dragonAura2 === SUPREME_INTELLECT
         return {
             ...income.shares(),
             cps: measured.cps,
-            clickCps: measured.clickCps,
+            // without what Godzamok already adds, since that depends on the layout
+            clickCps: clicks.unboostedClickCps(),
+            ruin: ruin.earningsByTier(),
             goldenCps: measured.goldenCps,
             buffBonusCps: Math.max(0, measured.cps - measured.baseCps),
             buffedShare: measured.buffedShare,

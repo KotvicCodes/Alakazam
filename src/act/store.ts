@@ -178,12 +178,21 @@ export const api = (function () {
         return window.Alakazam.live.readProducts()
     }
 
-    async function withBulk(mode, amount, body, lease) {
+    //* withBulk
+    // runs `body` with the store set to one mode and amount, and puts back what was there.
+    // `proceed` is asked before any of the controls are touched, for callers that have to stay
+    // out of the way of a player who came in while this was waiting.
+    async function withBulk(mode, amount, body, lease, proceed = () => true) {
         const context = lease && typeof lease.check === 'function' ? lease : null
         if (context) lease = null
         const own = !lease
         lease = lease || window.Alakazam.transactions.acquire(context?.owner || 'purchase', context)
         if (!lease || !lease.valid()) return null
+        // before the wait too, since that may press a button to have the store drawn again
+        if (!proceed()) {
+            if (own) lease.release()
+            return null
+        }
         const previousContext = activeContext
         activeContext = lease.ctx
         const prevMode = currentMode()
@@ -194,7 +203,7 @@ export const api = (function () {
                 if (mode !== 'buy' || amount !== 1 || prevMode !== 'buy' || prevAmount !== 1) return null
             } else {
                 // finish any restoration redraw before interpreting another price
-                if (!(await ready(lease))) return null
+                if (!(await ready(lease)) || !proceed()) return null
                 change(mode, amount)
                 if (!(await ready(lease))) return null
             }
@@ -373,6 +382,41 @@ export const api = (function () {
         return sold
     }
 
+    //* trade
+    // the same bulk click on several buildings, a number of times each, inside one mode
+    // switch. For turning over hundreds of cheap buildings within a second, where
+    // checking every click against a redraw would take ten. The caller has to be able
+    // to afford all of it, and has to look at the counts afterwards. `proceed` is asked
+    // before every click as well, and ends the trade there when it says no.
+    async function trade(mode, bulk, orders, lease, proceed = () => true) {
+        await withBulk(
+            mode,
+            bulk,
+            async token => {
+                clicking: for (const { index, times } of orders) {
+                    const product = window.Alakazam.live.readProducts().find(p => p.index === index)
+                    if (!product) continue
+                    for (let i = 0; i < times; i++) {
+                        if (!token.valid() || currentMode() !== mode || currentAmount() !== bulk) return
+                        if (!proceed()) break clicking
+                        // the game may have replaced the node on the last click
+                        const node = product.element.isConnected
+                            ? product.element
+                            : document.getElementById('product' + index)
+                        if (node) simulateClick(node)
+                    }
+                    // one building per frame, so that nothing stutters
+                    await new Promise(resolve => setTimeout(resolve, 16))
+                }
+                // the counts are current at once, but the prices redraw with the next frame
+                observeRedraw(mode, bulk)
+                if (redraw) redraw.refresh = true
+            },
+            lease,
+            proceed
+        )
+    }
+
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     window.Alakazam.act = window.Alakazam.act || ({} as typeof window.Alakazam.act)
     return {
@@ -382,6 +426,7 @@ export const api = (function () {
         withBulk,
         buy,
         sell,
+        trade,
         sumPrice,
         priceAfter,
         readBulkPrice,

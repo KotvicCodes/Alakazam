@@ -165,7 +165,7 @@ export const api = (function () {
         const measured = income.stats()
         // the smoothed unbuffed rate, but only while something is distorting the
         // live one: it trails a run that is still growing
-        const distorted = live.readBuffs().length > 0 && measured.baseCps > 0
+        const distorted = window.Alakazam.buffs.foreign() && measured.baseCps > 0
         const baseCps = income.grossCps(distorted ? measured.baseCps : cps)
         return window.Alakazam.strategy.reserve.model({
             upgrades: s.upgrades,
