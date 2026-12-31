@@ -161,3 +161,107 @@ test('wheat about to die is all harvested in one pass', async ({ game }: Record<
     expect(await state(game)).toMatchObject({ planted: 0 })
     expect(await game.evaluate(() => Game.Objects.Farm.minigame.harvests)).toBe(before + 36)
 })
+
+const NINE = [
+    'bakerWheat',
+    'thumbcorn',
+    'cronerice',
+    'gildmillet',
+    'clover',
+    'goldenClover',
+    'shimmerlily',
+    'elderwort',
+    'bakeberry'
+]
+
+// a seed log with only these in it, on an empty full size plot
+async function hunt(game, seeds) {
+    await finish(game, { sacrificed: 1 })
+    await game.evaluate(seeds => {
+        const garden = Game.Objects.Farm.minigame
+        for (const plant of Object.values<any>(garden.plants)) {
+            plant.unlocked = seeds.includes(plant.key) ? 1 : 0
+            plant.l.classList.toggle('locked', !plant.unlocked)
+        }
+        garden.getUnlockedN()
+        garden.buildPlot()
+    }, seeds)
+    await publish(game)
+}
+
+test('the spores are grown out of meddleweed, starting without its seed', async ({
+    game
+}: Record<string, any>) => {
+    await hunt(game, NINE)
+    const result = await game.evaluate(async () => {
+        const garden = Game.Objects.Farm.minigame
+        const plants = garden.plants
+        // the same garden every time
+        let seed = 7
+        Math.random = () => {
+            seed = (seed + 0x6d2b79f5) | 0
+            let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
+        const real = Date.now
+        let ahead = 0
+        Date.now = () => real() + ahead
+        const seen = new Set()
+        const soils = new Set()
+        let ticks = 0
+        let saved = ''
+        const done = () => plants.brownMold.unlocked && plants.crumbspore.unlocked
+        for (; ticks < 400 && !done(); ticks++) {
+            ahead += 60000
+            garden.nextStep = 0
+            garden.nextSoil = 0
+            garden.logic()
+            garden.draw()
+            // ages are read off the page, so only what grows where is news to the save
+            const grown = garden.plot.flat().map(tile => tile[0]) + '|' + garden.plantsUnlockedN
+            if (grown !== saved) {
+                Game.WriteSave()
+                await Alakazam.registry.get('saveWatch').tick()
+                saved = grown
+            }
+            await Alakazam.registry.get('garden').tick()
+            seen.add(window.__alakazam.garden.goal)
+            soils.add(garden.soilsById[garden.soil].key)
+        }
+        return {
+            ticks,
+            soils: [...soils],
+            goals: [...seen],
+            seeds: ['meddleweed', 'brownMold', 'crumbspore'].map(key => plants[key].unlocked)
+        }
+    })
+    expect(result.seeds).toEqual([1, 1, 1])
+    expect(result.goals).toContain('waiting for a wild meddleweed')
+    expect(result.goals).toContain('Brown mold from meddleweed')
+    expect(result.soils).toContain('fertilizer')
+    expect(result.ticks).toBeLessThan(300)
+})
+
+test('no seed is bought for the hunt while a buff makes it dearer', async ({
+    game
+}: Record<string, any>) => {
+    await hunt(game, ['bakerWheat', 'thumbcorn'])
+    const planted = () =>
+        game.evaluate(() => Game.Objects.Farm.minigame.plot.flat().filter(tile => tile[0] > 0).length)
+    await game.evaluate(async () => {
+        Game.gainBuff('frenzy', 3600, 7)
+        await Alakazam.registry.get('buffs').tick()
+    })
+    await tick(game)
+    expect(await planted()).toBe(0)
+    await game.evaluate(async () => {
+        Game.killBuffs()
+        Game.updateBuffs()
+        await Alakazam.registry.get('buffs').tick()
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await tick(game)
+    expect(await planted()).toBe(2)
+})
