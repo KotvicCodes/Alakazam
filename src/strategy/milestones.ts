@@ -133,16 +133,32 @@ export const api = (function () {
     }
 
     //* milkSourceGain
-    // What one source of stronger milk is worth, as a share of production as it is now.
-    // `worn` is what that source adds already, so the figure is the same whether it is
-    // being considered or being kept. Nothing is known without a save, and nothing is
-    // claimed then either.
-    function milkSourceGain(run, worn, amount) {
+    // What one source of stronger milk adds, as a share of production without it. Every
+    // other aura and spirit is worth the same share whether it is worn or not, so this
+    // has to be as well: measured against production as it is, a source would lose value
+    // the moment it was taken up, and could be swapped back out for what it replaced.
+    //
+    // `without` and `by` are what the milk is multiplied by before and after. Nothing is
+    // known without a save, and nothing is claimed then either.
+    function milkSourceGain(run, now, without, by) {
         if (!Array.isArray(run?.upgrades) || !Array.isArray(run?.achievements)) return 0
-        const now = milkStrength(run)
-        const without = now / (1 + worn)
-        const gained = kittens(run, without * (1 + amount)) - kittens(run, without)
-        return gained / kittens(run, now)
+        const rest = milkStrength(run) / now
+        return kittens(run, rest * by) / kittens(run, rest * without) - 1
+    }
+
+    //* breathOfMilkGain
+    // Reality Bending lends out a tenth of the aura, and goes on doing so without it
+    function breathOfMilkGain(run, amount) {
+        if (!run) return 0
+        const bare = { ...run, auras: (run.auras || []).filter(id => id !== BREATH_OF_MILK) }
+        const lent = 1 + auraGain(BREATH_OF_MILK, bare)
+        return milkSourceGain(run, 1 + auraGain(BREATH_OF_MILK, run), lent, lent + amount)
+    }
+
+    //* motherSpiritGain
+    function motherSpiritGain(run, amount) {
+        if (!run) return 0
+        return milkSourceGain(run, 1 + spiritGain(MOTHER_SPIRIT, 'milk', run), 1, 1 + amount)
     }
 
     //* kittenGain
@@ -153,14 +169,6 @@ export const api = (function () {
         if (!rate || !Array.isArray(run?.upgrades) || !Array.isArray(run?.achievements)) return NaN
         return achievementsWon(run.achievements) * MILK_PER_ACHIEVEMENT * milkStrength(run) * rate
     }
-
-    //* breathOfMilkGain
-    const breathOfMilkGain = (run, amount) =>
-        milkSourceGain(run, run ? auraGain(BREATH_OF_MILK, run) : 0, amount)
-
-    //* motherSpiritGain
-    const motherSpiritGain = (run, amount) =>
-        milkSourceGain(run, run ? spiritGain(MOTHER_SPIRIT, 'milk', run) : 0, amount)
 
     function achievementsWon(achievements) {
         return achievements.reduce((n, has, id) => n + (has && !shadow.has(id) ? 1 : 0), 0)

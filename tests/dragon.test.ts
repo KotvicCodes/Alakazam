@@ -169,12 +169,32 @@ test('Breath of Milk is worth what the kittens make of it', () => {
 
 test('keeping Breath of Milk is worth as much as taking it up', () => {
     const { milestones } = boot({}).A.strategy
-    const worn = milk(12, 400, { auras: [1, 0] })
-    const bare = milk(12, 400)
-    // the same cookies either way, as a share of a production that differs by them
-    const taking = milestones.breathOfMilkGain(bare, 0.05)
-    const keeping = milestones.breathOfMilkGain(worn, 0.05)
-    assert.ok(Math.abs(keeping - taking / (1 + taking)) < 1e-9, `${keeping} against ${taking}`)
+    const gain = (...auras) => milestones.breathOfMilkGain(milk(12, 400, { auras }), 0.05)
+    assert.ok(Math.abs(gain(1, 0) - gain(0, 0)) < 1e-9, 'worn or not')
+    // what Reality Bending lends out stays when the aura goes
+    assert.ok(Math.abs(gain(1, 18) - gain(0, 18)) < 1e-9, 'worn or not, next to Reality Bending')
+    assert.ok(gain(0, 18) < gain(0, 0), 'and there is a little less left to add')
+})
+
+test('the dragon does not go back on Breath of Milk once it wears it', () => {
+    const S = boot({}).A.strategy.dragon
+    const RADIANT = 15
+    // Elder Battalion speeds the grandmas up, so their share falls without it
+    const wearing = (aura, grandmaShare) =>
+        S.chooseAuras({
+            ...MID_RUN,
+            slot2: true,
+            goldenCps: 0,
+            buffBonusCps: 0,
+            otherBuildings: 100,
+            grandmaShare,
+            aura: RADIANT,
+            aura2: aura,
+            milk: milk(17, 600, { auras: [RADIANT, aura] })
+        })
+    const pair = choice => [choice.primary, choice.secondary].sort((a, b) => a - b).join()
+    assert.equal(pair(wearing(3, 0.75)), '1,15')
+    assert.equal(pair(wearing(1, 0.6)), '1,15')
 })
 
 test('the two auras that change golden cookies get in each other’s way', () => {

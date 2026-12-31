@@ -86,7 +86,7 @@ test('stronger milk adds to production what the scores say', async ({ game }: Re
                 { length: Game.AchievementsN },
                 (_, id) => !!Game.AchievementsById[id]?.won
             ),
-            auras: [Game.dragonAura, 0],
+            auras: [Game.dragonAura, Game.dragonAura2],
             dragonLevel: 27,
             slots: temple.slot
         })
@@ -103,20 +103,25 @@ test('stronger milk adds to production what the scores say', async ({ game }: Re
                 n = Game.AchievementsOwned
                 Game.CalculateGains()
             }
-            for (const worn of [false, true]) {
-                Game.dragonAura = 0
-                spirit(-1)
-                const bare = produce()
-                Game.dragonAura = aura
-                const breath = produce()
-                const now = worn ? breath : ((Game.dragonAura = 0), bare)
-                out.push([S.breathOfMilkGain(run(), 0.05), (breath - bare) / now])
-                Game.dragonAura = 0
-                spirit(0)
-                const mother = produce()
-                if (!worn) spirit(-1)
-                out.push([S.motherSpiritGain(run(), 0.1), (mother - bare) / (worn ? mother : bare)])
-            }
+            for (const lent of [0, 18])
+                for (const worn of [false, true]) {
+                    const wear = id => {
+                        Game.dragonAura = id
+                        Game.dragonAura2 = lent
+                    }
+                    wear(0)
+                    spirit(-1)
+                    const bare = produce()
+                    wear(aura)
+                    const breath = produce()
+                    if (!worn) wear(0)
+                    out.push([S.breathOfMilkGain(run(), 0.05), breath / bare - 1])
+                    wear(0)
+                    spirit(0)
+                    const mother = produce()
+                    if (!worn) spirit(-1)
+                    out.push([S.motherSpiritGain(run(), 0.1), mother / bare - 1])
+                }
         }
         return out
     }, BREATH_OF_MILK)
