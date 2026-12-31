@@ -57,6 +57,46 @@ export const api = (function () {
         { key: 'ichorpuff', name: 'Ichorpuff', tier: 7, minutes: 120, least: 987654321 }
     ]
 
+    //* Growth
+    // the age at which a plant is mature, and by how much it ages per garden tick on
+    // average. Unless it is immortal it dies at 100.
+    const GROWTH = {
+        bakerWheat: { mature: 35, ages: 8 },
+        thumbcorn: { mature: 20, ages: 7 },
+        cronerice: { mature: 55, ages: 0.75 },
+        gildmillet: { mature: 40, ages: 2.75 },
+        clover: { mature: 35, ages: 1.75 },
+        goldenClover: { mature: 50, ages: 10 },
+        shimmerlily: { mature: 70, ages: 8 },
+        elderwort: { mature: 90, ages: 0.55 },
+        bakeberry: { mature: 50, ages: 1.5 },
+        chocoroot: { mature: 25, ages: 4 },
+        whiteChocoroot: { mature: 25, ages: 4 },
+        whiteMildew: { mature: 70, ages: 14 },
+        brownMold: { mature: 70, ages: 14 },
+        meddleweed: { mature: 50, ages: 13 },
+        whiskerbloom: { mature: 60, ages: 3 },
+        chimerose: { mature: 30, ages: 1.75 },
+        nursetulip: { mature: 60, ages: 1.5 },
+        drowsyfern: { mature: 30, ages: 0.1 },
+        wardlichen: { mature: 65, ages: 7 },
+        keenmoss: { mature: 65, ages: 6.5 },
+        queenbeet: { mature: 80, ages: 1.2 },
+        queenbeetLump: { mature: 85, ages: 0.08 },
+        duketater: { mature: 95, ages: 0.45 },
+        crumbspore: { mature: 65, ages: 4.5 },
+        doughshroom: { mature: 85, ages: 2 },
+        glovemorel: { mature: 80, ages: 12 },
+        cheapcap: { mature: 40, ages: 14 },
+        foolBolete: { mature: 50, ages: 17.5 },
+        wrinklegill: { mature: 65, ages: 2.5 },
+        greenRot: { mature: 65, ages: 18.5 },
+        shriekbulb: { mature: 60, ages: 3.5 },
+        tidygrass: { mature: 40, ages: 0.5 },
+        everdaisy: { mature: 75, ages: 0.3 },
+        ichorpuff: { mature: 35, ages: 1.75 }
+    }
+
     //* Mutations
     // `parents` lists the plant keys that must be growing nearby. A repeated key
     // means two or more of that plant. `chance` is per garden tick, as a percent.
@@ -201,6 +241,13 @@ export const api = (function () {
         return Math.max(least, cps * minutes * 60)
     }
 
+    //* growingTicks
+    // how many garden ticks a plant of this age still needs until it is mature
+    function growingTicks(key, age = 0) {
+        const { mature, ages } = GROWTH[key]
+        return Math.max(0, mature - age) / ages
+    }
+
     //* recipesFor
     // every way to grow a given plant, best chance first
     function recipesFor(key) {
@@ -224,6 +271,7 @@ export const api = (function () {
     window.Alakazam.data = window.Alakazam.data || ({} as typeof window.Alakazam.data)
     return {
         PLANTS,
+        GROWTH,
         MUTATIONS,
         VALUABLE,
         PAYOUTS,
@@ -234,6 +282,7 @@ export const api = (function () {
         byKey,
         byId,
         seedPrice,
+        growingTicks,
         recipesFor,
         reachable,
         isTileUnlocked

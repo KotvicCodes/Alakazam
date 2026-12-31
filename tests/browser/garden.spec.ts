@@ -429,3 +429,34 @@ for (const open of [true, false]) {
         expect(await unlocked()).toBe(1)
     })
 }
+
+test('the plant data is what the game has', async ({ game }: Record<string, any>) => {
+    await minigame(game, 'Farm')
+    const wrong = await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        const { PLANTS, GROWTH, MUTATIONS } = Alakazam.data.plants
+        const wrong = []
+        PLANTS.forEach((plant, id) => {
+            const real = garden.plantsById[id]
+            const grown = GROWTH[plant.key]
+            if (
+                real.key !== plant.key ||
+                real.cost !== plant.minutes ||
+                real.costM !== plant.least ||
+                real.mature !== grown.mature ||
+                Math.abs(real.ageTick + real.ageTickR / 2 - grown.ages) > 1e-9
+            )
+                wrong.push(plant.key)
+        })
+        for (const { target, parents, chance } of MUTATIONS) {
+            // a weed that comes up by itself is no mutation to the game
+            if (parents.length === 0) continue
+            const near = Object.fromEntries(Object.keys(garden.plants).map(key => [key, 0]))
+            for (const key of parents) near[key]++
+            const real = garden.getMuts(near, near).find(([key]) => key === target)
+            if (!real || Math.abs(real[1] * 100 - chance) > 1e-9) wrong.push(`${parents} > ${target}`)
+        }
+        return wrong
+    })
+    expect(wrong).toEqual([])
+})
