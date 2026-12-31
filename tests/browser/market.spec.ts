@@ -1,0 +1,106 @@
+const { test, expect, minigame, publish } = require('./fixtures.ts')
+
+// the game's own prices with the same luck every time
+const seeded = `(() => {
+    let seed = 5
+    Math.random = () => {
+        seed = (seed + 0x6d2b79f5) | 0
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+})()`
+
+test('following the trend pays, with or without brokers', async ({ game }: Record<string, any>) => {
+    await minigame(game, 'Bank')
+    await game.evaluate(seeded)
+    const profits = await game.evaluate(() => {
+        const market = Game.Objects.Bank.minigame
+        const { signalFor, overheadOf } = Alakazam.strategy.market
+        market.checkGraphScale = () => {}
+        const ROOM = 100
+        // what the rule was before: cheap goods on a fast rise only, one trade a minute
+        const before = good => {
+            const resting = market.getRestingVal(good.id)
+            if (good.mode === 3) return good.val < resting ? 'buy' : 'hold'
+            if (good.mode === 4 || good.mode === 2) return 'sell'
+            return good.mode === 0 && good.val > resting ? 'sell' : 'hold'
+        }
+        const runs = [0, 30].flatMap(brokers => {
+            const overhead = overheadOf(brokers)
+            const now = (good, stock) => signalFor({ mode: good.mode, delta: good.d, stock }, overhead)
+            return [
+                { rule: now, trades: 18 },
+                { rule: before, trades: 1 }
+            ].map(run => ({ ...run, overhead, profit: 0, stock: Array(18).fill(0) }))
+        })
+        // ten days of prices, the same ones for every run
+        for (let minute = 0; minute < 14400; minute++) {
+            market.tick()
+            for (const run of runs) {
+                let trades = 0
+                for (const good of market.goodsById) {
+                    if (trades >= run.trades) break
+                    const held = run.stock[good.id]
+                    const signal = run.rule(good, held)
+                    if (/sell/.test(signal) && held > 0) {
+                        run.profit += held * good.val
+                        run.stock[good.id] = 0
+                        trades++
+                    } else if (/buy/.test(signal) && held < ROOM) {
+                        run.profit -= (ROOM - held) * good.val * (1 + run.overhead)
+                        run.stock[good.id] = ROOM
+                        trades++
+                    }
+                }
+            }
+        }
+        return runs.map(
+            run => run.profit + market.goodsById.reduce((n, g) => n + g.val * run.stock[g.id], 0)
+        )
+    })
+    const [bare, bareBefore, staffed, staffedBefore] = profits
+    expect(bare).toBeGreaterThan(1.2 * bareBefore)
+    expect(staffed).toBeGreaterThan(1.5 * staffedBefore)
+    expect(staffed).toBeGreaterThan(bare)
+})
+
+test('a pass buys and sells through the real buttons and stays in budget', async ({
+    game
+}: Record<string, any>) => {
+    await minigame(game, 'Bank')
+    await game.evaluate(() => {
+        const market = Game.Objects.Bank.minigame
+        Game.cookies = Game.cookiesEarned = 1e8
+        for (const good of market.goodsById) {
+            Object.assign(good, { val: 10, mode: 0, d: 0, stock: 0, last: 0 })
+            // room for them without the production, which would make stock dearer
+            good.building.highest = 200
+        }
+        // two that climb, one that falls
+        Object.assign(market.goodsById[0], { mode: 3 })
+        Object.assign(market.goodsById[1], { mode: 1, d: 3 })
+        Object.assign(market.goodsById[2], { mode: 4, stock: 50 })
+        market.tickT = 0
+        market.toRedraw = 2
+        market.draw()
+        Alakazam.store.setSetting('enabled', true)
+        Alakazam.store.setSetting('marketTrading', true)
+    })
+    await publish(game)
+    // the counter on the page climbs to the new bank over a few frames
+    await game.waitForFunction(() => Alakazam.live.readGlobals().cookies > 9.9e7)
+    const result = await game.evaluate(async () => {
+        const market = Game.Objects.Bank.minigame
+        const cookies = Game.cookies
+        await Alakazam.registry.get('market').tick()
+        return {
+            stock: market.goodsById.slice(0, 4).map(g => g.stock),
+            room: market.getGoodMaxStock(market.goodsById[0]),
+            spent: cookies - Game.cookies
+        }
+    })
+    expect(result.stock).toEqual([result.room, result.room, 0, 0])
+    expect(result.spent).toBeGreaterThan(0)
+    expect(result.spent).toBeLessThan(5e7)
+})

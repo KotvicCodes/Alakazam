@@ -65,6 +65,7 @@ export interface AlakazamAPI {
         fate: typeof import('../src/strategy/fate').api
         ruin: typeof import('../src/strategy/ruin').api
         goldenSwitch: typeof import('../src/strategy/switch').api
+        market: typeof import('../src/strategy/market').api
         pantheon: typeof import('../src/strategy/pantheon').api
     }
 }

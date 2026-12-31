@@ -10,12 +10,14 @@ export const api = (function () {
     // The save records it outright, along with each good's momentum and how many
     // ticks the current mode has left. So the decisions here are not predictions;
     // they are reading the answer, which makes the market reliably profitable.
+    // strategy/market.js turns the two into a decision.
     //
     // Trading is on by default. Switch it off and the module keeps watching and
     // reporting its signals to the HUD without touching your money.
 
     const { simulateClick, hoverOn, hoverOff } = window.Alakazam.safety.input('market')
     const { save, store, registry } = window.Alakazam
+    const { signalFor, orderFor, overheadOf } = window.Alakazam.strategy.market
 
     const INTERVAL_MS = 15000
 
@@ -49,7 +51,11 @@ export const api = (function () {
     const MODES = ['stable', 'slow rise', 'slow fall', 'fast rise', 'fast fall', 'chaotic']
 
     let lastTradeAt = 0
-    const MAX_ATTEMPTS = 3
+    // how many orders may come to nothing before the pass is given up
+    const MAX_REFUSALS = 3
+    // Stock is money that buys no buildings and pays nothing out to golden cookies, so
+    // one pass may put this much of the bank into it.
+    const BUDGET_SHARE = 0.5
     const { firstNumberIn } = window.Alakazam.parse
 
     function number(id) {
@@ -68,31 +74,14 @@ export const api = (function () {
         return 10 * (id + 1) + Math.max(1, bankLevel) - 1
     }
 
-    //! Advice
-
-    //* signalFor
-    // Turns the hidden mode into a decision. The mode says which way the price is
-    // going; the resting value says whether the price is cheap in absolute terms.
-    // Both have to agree before this suggests putting money in.
-    function signalFor(good, bankLevel) {
-        const resting = restingValue(good.id, bankLevel)
-        const cheap = good.value < resting
-        const dear = good.value > resting
-
-        if (good.mode === 3) return cheap ? 'strong buy' : 'buy'
-        if (good.mode === 1) return cheap ? 'buy' : 'hold'
-        if (good.mode === 4) return 'strong sell'
-        if (good.mode === 2) return good.stock > 0 ? 'sell' : 'hold'
-        // chaotic swings either way with no usable bias, and stable goes nowhere
-        if (good.mode === 5) return 'hold'
-        return cheap && good.value < resting * 0.6 ? 'buy' : dear ? 'sell' : 'hold'
-    }
+    //! State
 
     function state() {
         const market = save.minigame('market')
         const bank = save.building(5)
         if (!market || !bank || bank.level < 1) return null
 
+        const overhead = overheadOf(market.brokers)
         const goods = market.goods.map(good => {
             const stock = holdings(good.id)
             const current = { ...good, stock: Number.isFinite(stock) ? stock : good.stock }
@@ -101,7 +90,7 @@ export const api = (function () {
                 name: GOODS[good.id] || `good ${good.id}`,
                 modeName: MODES[good.mode] || 'unknown',
                 resting: restingValue(good.id, bank.level),
-                signal: signalFor(current, bank.level)
+                signal: signalFor(current, overhead)
             }
         })
 
@@ -110,8 +99,7 @@ export const api = (function () {
             officeLevel: market.officeLevel,
             brokers: market.brokers,
             profit: market.profit,
-            // each broker takes 5% off the 20% overhead, multiplicatively
-            overhead: 0.2 * Math.pow(0.95, market.brokers),
+            overhead,
             goods,
             trading: store.setting('marketTrading') === true
         }
@@ -205,45 +193,66 @@ export const api = (function () {
 
     //! Trading
 
-    function candidate(good, selling, overhead) {
-        const id = good.id
-        const stock = holdings(id)
-        const button = document.getElementById(`bankGood-${id}${selling ? '_-All' : '_100'}`)
-        if (
+    //* spendable
+    // what turning the golden switch off again costs is spoken for
+    function spendable() {
+        const { live, goldenSwitch } = window.Alakazam
+        return live.readGlobals().cookies - goldenSwitch.holding()
+    }
+
+    function usable(id) {
+        const button = document.getElementById(id)
+        const off =
             !button ||
             button.style.display === 'none' ||
             button.classList.contains('bankButtonOff') ||
-            button.classList.contains('disabled') ||
-            !Number.isFinite(stock)
-        )
-            return null
-        if (selling) return stock > 0 ? { button, stock } : null
-        const capacity = number(`bankGood-${id}-stockMax`)
-        if (!Number.isFinite(capacity) || capacity <= stock) return null
-        const value = number(`bankGood-${id}-val`)
-        const scalars = save.get().scalars
-        const rawCps = scalars?.trusted ? scalars.cookiesPsRawHighest : NaN
-        const cost = value * rawCps * (1 + overhead) * Math.min(100, capacity - stock)
-        if (!Number.isFinite(cost) || cost < 0 || cost > window.Alakazam.live.readGlobals().cookies)
-            return null
-        return { button, stock }
+            button.classList.contains('disabled')
+        return off ? null : button
     }
 
+    //* candidate
+    // the button for a trade that can go through right now, and what it would cost
+    function candidate(good, selling, overhead, budget) {
+        const id = good.id
+        const stock = holdings(id)
+        if (!Number.isFinite(stock)) return null
+        if (selling) {
+            const button = usable(`bankGood-${id}_-All`)
+            return button && stock > 0 ? { button, stock, cost: 0 } : null
+        }
+        const scalars = save.get().scalars
+        const rawCps = scalars?.trusted ? scalars.cookiesPsRawHighest : NaN
+        const unitCost = number(`bankGood-${id}-val`) * rawCps * (1 + overhead)
+        const room = number(`bankGood-${id}-stockMax`) - stock
+        const order = orderFor(room, unitCost, Math.min(budget, spendable()))
+        const button = order && usable(`bankGood-${id}_${order.button}`)
+        return button ? { button, stock, cost: order.count * unitCost } : null
+    }
+
+    //* trade
+    // Everything that is due in one pass: prices only move once a minute, and by then the
+    // next good may have turned. Sales go first, since they pay for what is bought.
     async function trade(s, lease) {
         const sells = s.goods
             .filter(g => /sell/.test(g.signal))
             .sort((a, b) => (a.signal === 'strong sell' ? 0 : 1) - (b.signal === 'strong sell' ? 0 : 1))
         const buys = s.goods
-            .filter(g => g.signal === 'strong buy')
-            .sort((a, b) => a.value / a.resting - b.value / b.resting)
-        let attempts = 0
+            .filter(g => /buy/.test(g.signal))
+            .sort(
+                (a, b) =>
+                    (a.signal === 'strong buy' ? 0 : 1) - (b.signal === 'strong buy' ? 0 : 1) ||
+                    a.value / a.resting - b.value / b.resting
+            )
+        let refusals = 0
+        let traded = false
+        let budget = null
         for (const good of sells.concat(buys)) {
-            if (!lease.valid() || attempts >= MAX_ATTEMPTS) break
+            if (!lease.valid() || refusals >= MAX_REFUSALS) break
             const selling = /sell/.test(good.signal)
+            if (!selling && budget === null) budget = spendable() * BUDGET_SHARE
             // reread holdings, capacity and funds after every preceding wait
-            const executable = candidate(good, selling, s.overhead)
+            const executable = candidate(good, selling, s.overhead, budget)
             if (!executable) continue
-            attempts++
             simulateClick(executable.button)
             // Trading changes internal holdings without dirtying the market graph.
             // Enter the row again to request its normal DOM redraw, including when
@@ -251,23 +260,26 @@ export const api = (function () {
             const row = document.getElementById(`bankGood-${good.id}`) || executable.button
             hoverOff(row)
             hoverOn(row)
+            const executed = () => {
+                const current = holdings(good.id)
+                return selling ? current < executable.stock : current > executable.stock
+            }
             let filled
             try {
-                filled = await window.Alakazam.transactions.until(lease, () => {
-                    const current = holdings(good.id)
-                    return selling ? current < executable.stock : current > executable.stock
-                })
+                filled = await window.Alakazam.transactions.until(lease, executed)
             } finally {
                 hoverOff(row)
             }
-            const current = holdings(good.id)
-            const executed = selling ? current < executable.stock : current > executable.stock
-            if (!filled && !executed) continue
+            if (!filled && !executed()) {
+                refusals++
+                continue
+            }
+            traded = true
+            if (!selling) budget -= executable.cost
             lastTradeAt = Date.now()
             console.log(`Alakazam: ${selling ? 'sold' : 'bought'} ${good.name}`)
-            return true
         }
-        return false
+        return traded
     }
 
     async function tick() {

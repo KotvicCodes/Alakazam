@@ -432,16 +432,18 @@ function marketBoot(goods, { hoverRedraw = false }: Record<string, any> = {}) {
                 hovered = true
             })
         }
-        const execute = selling => {
+        const execute = (selling, order = 100) => {
             h.game.state.log.push(`attempt ${selling ? 'sell' : 'buy'} ${id}`)
             if (good.refused) return
-            const quantity = selling ? -held : Math.min(good.fill ?? 100, good.capacity - held)
+            const quantity = selling ? -held : Math.min(good.fill ?? order, good.capacity - held)
             held += quantity
             if (hoverRedraw) return
             if (good.delay) setTimeout(draw, good.delay)
             else draw()
         }
-        add('_100', '100').addEventListener('click', () => execute(false))
+        for (const [suffix, order] of Object.entries({ _1: 1, _10: 10, _100: 100, _Max: Infinity })) {
+            add(suffix, suffix.slice(1)).addEventListener('click', () => execute(false, order))
+        }
         add('_-All', 'All').addEventListener('click', () => execute(true))
     })
     return h
@@ -451,15 +453,12 @@ const marketTick = h => h.A.registry.get('market').tick()
 test('market trades request a holdings redraw before retrying or starting cooldown', async () => {
     for (const selling of [false, true]) {
         const h = marketBoot(
-            [
-                { val: 1, mode: selling ? 4 : 3, stock: selling ? 8 : 0, capacity: 1000 },
-                { val: 5, mode: 3, stock: 0, capacity: 10 }
-            ],
+            [{ val: 1, mode: selling ? 4 : 3, stock: selling ? 8 : 0, capacity: 1000 }],
             { hoverRedraw: true }
         )
         await marketTick(h)
         assert.deepEqual(h.game.state.log, [`attempt ${selling ? 'sell' : 'buy'} 0`])
-        assert.equal(h.game.doc.getElementById('bankGood-0-stock').innerText, selling ? '0' : '100')
+        assert.equal(h.game.doc.getElementById('bankGood-0-stock').innerText, selling ? '0' : '1000')
         await marketTick(h)
         assert.equal(h.game.state.log.length, 1, 'the observed fill starts cooldown')
     }
@@ -486,7 +485,7 @@ test('a zero fill tries the next candidate; zero fills do not start cooldown', a
     assert.deepEqual(h.game.state.log, ['attempt buy 0', 'attempt buy 1'])
     await marketTick(h)
     assert.equal(h.game.state.log.length, 4)
-    const second = h.game.doc.getElementById('bankGood-1_100')
+    const second = h.game.doc.getElementById('bankGood-1_Max')
     second.listeners.click = [
         () => {
             h.game.doc.getElementById('bankGood-1-stock').innerText = '4'
@@ -512,7 +511,7 @@ test('market retries are bounded and unavailable, unaffordable candidates are fi
     assert.equal(h.game.state.log.length, 0)
 })
 
-test('slow market redraws are verified before cooldown', async () => {
+test('slow market redraws are verified before the next trade and the cooldown', async () => {
     const h = marketBoot([
         { val: 20, mode: 4, stock: 8, capacity: 10, delay: 180 },
         { val: 5, mode: 3, stock: 0, capacity: 10 }
@@ -522,8 +521,9 @@ test('slow market redraws are verified before cooldown', async () => {
     assert.equal(h.game.state.log.length, 1)
     await selling
     assert.equal(h.game.doc.getElementById('bankGood-0-stock').innerText, '0')
+    assert.deepEqual(h.game.state.log, ['attempt sell 0', 'attempt buy 1'])
     await marketTick(h)
-    assert.equal(h.game.state.log.length, 1)
+    assert.equal(h.game.state.log.length, 2)
 })
 
 test('refused sells try another candidate and partial sells start cooldown', async () => {
@@ -554,6 +554,38 @@ test('user changes while verifying a market fill stop further attempts', async (
     h.A.store.setSetting('marketTrading', false)
     await trading
     assert.equal(h.game.state.log.length, 1)
+})
+
+test('one pass trades every good that is due, sales first', async () => {
+    const h = marketBoot([
+        { val: 5, mode: 1, d: 2, capacity: 10 },
+        { val: 5, mode: 5, d: 0.1, capacity: 10 },
+        { val: 5, mode: 3, capacity: 10 },
+        { val: 5, mode: 2, d: -1, stock: 4, capacity: 10 },
+        { val: 5, mode: 4, stock: 4, capacity: 10 }
+    ])
+    await marketTick(h)
+    assert.deepEqual(h.game.state.log, [
+        'attempt sell 4',
+        'attempt sell 3',
+        'attempt buy 2',
+        'attempt buy 0'
+    ])
+})
+
+test('a pass never puts more than half of the bank into stock', async () => {
+    // a unit is $1, or ten cookies and the overhead of twelve brokers
+    const h = marketBoot([
+        { val: 1, mode: 3, capacity: 500 },
+        { val: 1, mode: 3, capacity: 500 }
+    ])
+    h.game.state.bank = 5000
+    h.game.refresh()
+    await marketTick(h)
+    const held = id => Number(h.game.doc.getElementById(`bankGood-${id}-stock`).innerText)
+    assert.equal(held(0), 100, 'the largest order that fits instead of Max')
+    assert.equal(held(1), 100)
+    assert.ok((held(0) + held(1)) * 10 * 1.11 <= 2500)
 })
 
 for (const witness of ['price', 'productName']) {
