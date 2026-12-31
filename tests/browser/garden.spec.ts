@@ -311,3 +311,23 @@ test('the ground is planted for the most mutations and kept clear for them', asy
     )
     expect(left).toEqual([0, 9])
 })
+
+test('a plot full of crops is cleared for the next mutation', async ({ game }: Record<string, any>) => {
+    await hunt(game, ['bakerWheat', 'thumbcorn'])
+    await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        for (const tile of garden.plot.flat()) {
+            tile[0] = garden.plants.bakerWheat.id + 1
+            tile[1] = 1
+        }
+        garden.buildPlot()
+    })
+    await publish(game)
+    await tick(game)
+    const left = await game.evaluate(
+        () => Game.Objects.Farm.minigame.plot.flat().filter(tile => tile[0] > 0).length
+    )
+    // the wheat that the layout can use stays
+    expect(left).toBeGreaterThan(0)
+    expect(left).toBeLessThan(18)
+})

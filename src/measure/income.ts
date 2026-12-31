@@ -300,7 +300,20 @@ export const api = (function () {
             ? products.reduce((sum, p) => sum + (p.index === 1 ? 0 : p.owned || 0), 0)
             : buildings.reduce((sum, b, i) => sum + (i === 1 ? 0 : (b && b.amount) || 0), 0)
 
+        // what the kittens make of the milk, for strategy/milestones.js to work out
+        const milk = save.trusted()
+            ? {
+                  upgrades: saved.upgrades,
+                  achievements: saved.achievements,
+                  ascensionMode: scalars.ascensionMode,
+                  auras: [scalars.dragonAura, scalars.dragonAura2],
+                  dragonLevel: scalars.dragonLevel,
+                  slots: save.minigame('pantheon')?.slots || []
+              }
+            : null
+
         return {
+            milk,
             grandmaShare,
             prestigeShare,
             wrinklerCps,

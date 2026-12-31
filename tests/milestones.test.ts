@@ -262,3 +262,17 @@ test('Five-finger discount counts the cursors there will be', () => {
         }).find(g => g.name === 'Centennial').cost
     near(biscuit([368]), 1e29 * 0.99)
 })
+
+test('a kitten in the store is priced on the milk there is, in any language', () => {
+    const { A } = boot({})
+    const won = Array.from({ length: 100 }, (_, id) => id < 50)
+    const view = { cps: 1000, buildings: [], owned: upgrades(), won }
+    const price = (key, more = {}) =>
+        A.strategy.upgradeDeltaCps({ key, description: 'Du bekommst mehr CpS' }, { ...view, ...more })
+    // two glasses of milk at a tenth each
+    assert.ok(Math.abs(price('id:31') - 200) < 1e-9, `got ${price('id:31')}`)
+    assert.ok(price('id:187') > price('id:31'), 'later kittens make more of it')
+    assert.ok(price('id:31', { auras: [1, 0], dragonLevel: 27 }) > price('id:31'))
+    assert.ok(Number.isNaN(price('id:7')), 'and nothing else is a kitten')
+    assert.ok(Number.isNaN(price('id:31', { won: null })), 'no save, no claim')
+})
