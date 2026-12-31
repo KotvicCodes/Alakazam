@@ -652,15 +652,18 @@ test('a pass never puts more than half of the bank into stock', async () => {
     // a unit is $1, or ten cookies and the overhead of twelve brokers
     const h = marketBoot([
         { val: 1, mode: 3, capacity: 500 },
+        { val: 1, mode: 3, capacity: 500 },
         { val: 1, mode: 3, capacity: 500 }
     ])
     h.game.state.bank = 5000
     h.game.refresh()
     await marketTick(h)
     const held = id => Number(h.game.doc.getElementById(`bankGood-${id}-stock`).innerText)
-    assert.equal(held(0), 100, 'the largest order that fits instead of Max')
+    // the one furthest below its resting price goes first
+    assert.equal(held(2), 100, 'the largest order that fits instead of Max')
     assert.equal(held(1), 100)
-    assert.ok((held(0) + held(1)) * 10 * 1.11 <= 2500)
+    assert.equal(held(0), 10, 'what the other two left of the half')
+    assert.ok((held(0) + held(1) + held(2)) * 10 * 1.11 <= 2500)
 })
 
 for (const witness of ['price', 'productName']) {
