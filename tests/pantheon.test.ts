@@ -12,7 +12,20 @@ const JEREMY = 7
 const MOKALSIUM = 8
 const SKRUUIA = 9
 
+// one kitten and fifty achievements: milk is worth something, and less than Jeremy
+const KITTEN_HELPERS = 31
+const ONE_KITTEN = '00'.repeat(KITTEN_HELPERS) + '11' + '00'.repeat(168)
+const FEW_KITTENS = {
+    upgrades: Array.from({ length: 200 }, (_, id) => ({ bought: id === KITTEN_HELPERS })),
+    achievements: Array.from({ length: 200 }, (_, id) => id % 4 === 0),
+    ascensionMode: 0,
+    auras: [],
+    dragonLevel: 0,
+    slots: []
+}
+
 const IDLE_RUN = {
+    milk: FEW_KITTENS,
     cps: 1e12,
     clickCps: 1e9,
     goldenCps: 1e11,
@@ -25,6 +38,8 @@ const IDLE_RUN = {
 function pantheonBoot(opts: Record<string, any> = {}) {
     return boot({
         save: fx.save({
+            upgradeBits: ONE_KITTEN,
+            achievementBits: '1000'.repeat(50),
             prestige: opts.prestige === undefined ? 1000 : opts.prestige,
             wrinklers: opts.wrinklers || 0,
             dragonAura: opts.dragonAura || 0,
@@ -83,6 +98,19 @@ test('the golden cookie penalty is priced, not ignored', () => {
     const quiet = S.score([JEREMY, MOKALSIUM, DOTJEIESS], { ...IDLE_RUN, goldenCps: 0 })
     const goldenHeavy = S.score([JEREMY, MOKALSIUM, DOTJEIESS], { ...IDLE_RUN, goldenCps: 5e11 })
     assert.ok(goldenHeavy.gain < quiet.gain, 'the same layout is worth less when goldens matter')
+})
+
+test('Mokalsium is priced on the kittens and wins a place late in a run', () => {
+    const { strategy, data } = boot({}).A
+    const upgrades = Array.from({ length: 900 }, () => ({ bought: false }))
+    const achievements = Array.from({ length: 640 }, (_, id) => id < 420)
+    const milk = { upgrades, achievements, ascensionMode: 0, auras: [], dragonLevel: 0, slots: [] }
+    const gain = () => strategy.pantheon.score([8, -1, -1], { ...IDLE_RUN, goldenCps: 0, milk }).gain
+    assert.equal(gain(), 0, 'no kittens, no use for milk')
+
+    for (const id of Object.keys(data.milestones.KITTENS).slice(0, 12)) upgrades[id].bought = true
+    assert.ok(gain() > IDLE_RUN.cps, `more than doubles production, got ${gain()}`)
+    assert.equal(strategy.pantheon.best({ ...IDLE_RUN, milk }).slots[0], 8)
 })
 
 test('Supreme Intellect promotes every slot, for better and for worse', () => {

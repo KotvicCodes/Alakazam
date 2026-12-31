@@ -121,14 +121,58 @@ export const api = (function () {
         return mult
     }
 
+    //* kittens
+    // what all of them together multiply production by, at a given strength of the milk.
+    // Each multiplies by its own share of it, so stronger milk compounds over the set.
+    function kittens(run: Record<string, any>, strength) {
+        const has = owns(run)
+        const milk = achievementsWon(run.achievements) * MILK_PER_ACHIEVEMENT * strength
+        let mult = 1
+        for (const [id, rate] of Object.entries(KITTENS)) if (has(Number(id))) mult *= 1 + milk * rate
+        return mult
+    }
+
+    //* milkSourceGain
+    // What one source of stronger milk is worth, as a share of production as it is now.
+    // `worn` is what that source adds already, so the figure is the same whether it is
+    // being considered or being kept. Nothing is known without a save, and nothing is
+    // claimed then either.
+    function milkSourceGain(run, worn, amount) {
+        if (!Array.isArray(run?.upgrades) || !Array.isArray(run?.achievements)) return 0
+        const now = milkStrength(run)
+        const without = now / (1 + worn)
+        const gained = kittens(run, without * (1 + amount)) - kittens(run, without)
+        return gained / kittens(run, now)
+    }
+
+    //* kittenGain
+    // What one more kitten adds to production, as a share of it. NaN for an upgrade that
+    // is none, or when there is no save to say how much milk there is.
+    function kittenGain(run, id) {
+        const rate = KITTENS[id]
+        if (!rate || !Array.isArray(run?.upgrades) || !Array.isArray(run?.achievements)) return NaN
+        return achievementsWon(run.achievements) * MILK_PER_ACHIEVEMENT * milkStrength(run) * rate
+    }
+
+    //* breathOfMilkGain
+    const breathOfMilkGain = (run, amount) =>
+        milkSourceGain(run, run ? auraGain(BREATH_OF_MILK, run) : 0, amount)
+
+    //* motherSpiritGain
+    const motherSpiritGain = (run, amount) =>
+        milkSourceGain(run, run ? spiritGain(MOTHER_SPIRIT, 'milk', run) : 0, amount)
+
+    function achievementsWon(achievements) {
+        return achievements.reduce((n, has, id) => n + (has && !shadow.has(id) ? 1 : 0), 0)
+    }
+
     //* milkGain
     // the share of production one more achievement adds, through the kittens owned
     function milkGain(upgrades, achievements, strength = 1, ascensionMode = 0) {
         if (!Array.isArray(upgrades) || !Array.isArray(achievements)) return 0
         const has = owns({ upgrades, ascensionMode })
-        const won = achievements.reduce((n, has, id) => n + (has && !shadow.has(id) ? 1 : 0), 0)
         const glass = MILK_PER_ACHIEVEMENT * strength
-        const milk = won * glass
+        const milk = achievementsWon(achievements) * glass
         let mult = 1
         for (const [id, rate] of Object.entries(KITTENS)) {
             if (!has(Number(id))) continue
@@ -286,6 +330,16 @@ export const api = (function () {
         return best
     }
 
-    return { milkStrength, upgradePrice, clickStrength, milkGain, goals, goalFor }
+    return {
+        milkStrength,
+        breathOfMilkGain,
+        motherSpiritGain,
+        kittenGain,
+        upgradePrice,
+        clickStrength,
+        milkGain,
+        goals,
+        goalFor
+    }
 })()
 window.Alakazam.strategy.milestones = api

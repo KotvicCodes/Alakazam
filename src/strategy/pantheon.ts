@@ -23,10 +23,6 @@ export const api = (function () {
 
     const { GODS, UNUSABLE, VOLATILE, effectsOf, TIERS, nameOf } = window.Alakazam.data.gods
 
-    // the same stated assumption strategy/dragon.js makes about kittens, for the
-    // same reason: the milk multiplier is not rendered anywhere
-    const KITTEN_SHARE = 0.15
-
     const GODZAMOK = 2
 
     // Cyclius swings this far either side of nothing over its cycle
@@ -65,12 +61,13 @@ export const api = (function () {
                     gain: value * (state.buffBonusCps || 0),
                     why: `${pct(value)} buff duration`
                 }
-            case 'milk':
+            case 'milk': {
+                const share = window.Alakazam.strategy.milestones.motherSpiritGain(state.milk, value)
                 return {
-                    gain: value * KITTEN_SHARE * cps,
-                    why: `${pct(value)} of an assumed ${pct(KITTEN_SHARE)} kitten share`,
-                    assumed: true
+                    gain: share * cps,
+                    why: `${pct(value)} stronger milk, ${pct(share)} production`
                 }
+            }
             case 'buildingCost':
                 return {
                     gain: value * cps,
@@ -127,7 +124,6 @@ export const api = (function () {
         let gain = 0
         const terms = []
         let moving = false
-        let assumed = false
         const ruinSlot = slots.indexOf(GODZAMOK)
         const ruin = (ruinSlot !== -1 && state.ruin?.[tiers[ruinSlot]]) || { gross: 0, net: 0 }
 
@@ -138,14 +134,13 @@ export const api = (function () {
                 const out = termGain(term, tiers[slot], state, ruin)
                 gain += out.gain
                 if (out.moving) moving = true
-                if (out.assumed) assumed = true
                 if (out.gain !== 0 || out.why) {
                     terms.push({ god: nameOf(god), gain: out.gain, why: out.why })
                 }
             }
         }
 
-        return { slots: slots.slice(0, 3), gain, score: 1 + gain / income, terms, moving, assumed }
+        return { slots: slots.slice(0, 3), gain, score: 1 + gain / income, terms, moving }
     }
 
     //* rank
@@ -184,6 +179,6 @@ export const api = (function () {
 
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     window.Alakazam.strategy = window.Alakazam.strategy || ({} as typeof window.Alakazam.strategy)
-    return { score, rank, best, usable, KITTEN_SHARE }
+    return { score, rank, best, usable }
 })()
 window.Alakazam.strategy.pantheon = api

@@ -476,7 +476,6 @@ export const api = (function () {
                 aura: row.name,
                 score: Math.round(row.score * 1000) / 1000,
                 gain: row.gain,
-                assumed: row.assumed,
                 why: row.why
             }))
         )

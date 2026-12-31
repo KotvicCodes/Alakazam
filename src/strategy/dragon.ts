@@ -33,11 +33,6 @@ export const api = (function () {
         return clamped / (1 + activeBoost * (1 - clamped))
     }
 
-    // What share of production comes from kittens. The game does not render the milk
-    // multiplier anywhere, so this is a stated assumption rather than a measurement,
-    // and Breath of Milk's score is flagged as assumed because of it.
-    const KITTEN_SHARE = 0.15
-
     // How often a golden cookie rolls Dragon Harvest or Dragonflight once the aura
     // that offers it is equipped. The aura puts the outcome in the pool rather than
     // forcing it, and the pool works out at about a fifth.
@@ -144,12 +139,13 @@ export const api = (function () {
                 }
             }
 
-            case 'milk':
+            case 'milk': {
+                const share = window.Alakazam.strategy.milestones.breathOfMilkGain(state.milk, amount)
                 return {
-                    gain: amount * KITTEN_SHARE * cps,
-                    why: `${pct(amount)} of an assumed ${pct(KITTEN_SHARE)} kitten share`,
-                    assumed: true
+                    gain: share * cps,
+                    why: `${pct(amount)} stronger milk, ${pct(share)} production`
                 }
+            }
 
             case 'minigames': {
                 const pantheon = state.pantheonGain || 0
@@ -226,7 +222,7 @@ export const api = (function () {
         return trained
             .map(aura => {
                 const others = trained.filter(a => a.id !== aura.id)
-                const { gain, why, assumed } = gainOf(aura, state, others)
+                const { gain, why } = gainOf(aura, state, others)
                 const base =
                     aura.kind === 'click' || aura.kind === 'flightRoll'
                         ? state.clickCps || 0
@@ -237,7 +233,6 @@ export const api = (function () {
                     gain,
                     score: 1 + gain / income,
                     mult: base > 0 ? 1 + gain / base : 1 + gain / income,
-                    assumed: !!assumed,
                     why
                 }
             })
@@ -283,6 +278,6 @@ export const api = (function () {
 
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     window.Alakazam.strategy = window.Alakazam.strategy || ({} as typeof window.Alakazam.strategy)
-    return { scoreAuras, chooseAuras, AURAS, KITTEN_SHARE }
+    return { scoreAuras, chooseAuras, AURAS }
 })()
 window.Alakazam.strategy.dragon = api
