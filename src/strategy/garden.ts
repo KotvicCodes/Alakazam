@@ -1,0 +1,135 @@
+// wrapped in an IIFE so its top-level names stay private: all content scripts
+// share one scope, so bare top-level declarations across files would collide
+export const api = (function () {
+    //! Where To Plant
+    // A mutation appears on an empty tile whose neighbours are the right parents, and
+    // every such tile rolls for it on every garden tick. So the parents go where as many
+    // empty tiles as possible touch enough of each, which on a full plot is about 26 of
+    // 36 instead of the one or two around a single pair.
+    //
+    // There is no neat pattern that fits every recipe, plot size and plant already in
+    // the way, so this looks for one: random changes, kept when they help and now and
+    // then when they do not, less and less often. It draws from a generator of its own,
+    // so the same plot always gets the same answer.
+
+    const STEPS = 14000
+    const START_HEAT = 0.8
+
+    // What a parent already standing in the right place is worth, in tiles. Without it
+    // two equally good layouts could take turns uprooting each other. One that is dear
+    // and slow to grow is worth several, so it only goes if it is badly in the way.
+    const KEEP = 0.3
+    const KEEP_DEAR = 4
+    function generator(seed) {
+        return () => {
+            seed = (seed + 0x6d2b79f5) | 0
+            let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
+    }
+
+    //* layout
+    // `tiles` are the ones that can be used, each with the plant key standing on it or
+    // null, and whether that is a `dear` one. `parents` is the recipe, `prices` what a seed of each costs, and `budget`
+    // what all the seeds still to be planted may cost together. Returns the plant each
+    // tile should hold, by "x,y", and how many tiles are left that can mutate.
+    function layout({ tiles, parents, prices, budget }: Record<string, any>) {
+        const kinds = [...new Set<string>(parents)]
+        const need = kinds.map(kind => parents.filter(p => p === kind).length)
+        const price = kinds.map(kind => prices[kind] || 0)
+        const near = tiles.map(a =>
+            tiles.flatMap((b, i) =>
+                b !== a && Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 ? [i] : []
+            )
+        )
+        const stands = tiles.map(t => kinds.indexOf(t.plant))
+
+        const role = tiles.map(() => -1)
+        const count = tiles.map(() => kinds.map(() => 0))
+        const mutates = i => role[i] === -1 && need.every((n, k) => count[i][k] >= n)
+        const worth = (i, k) => (k !== -1 && stands[i] === k ? (tiles[i].dear ? KEEP_DEAR : KEEP) : 0)
+        const cost = (i, k) => (k === -1 || stands[i] === k ? 0 : price[k])
+
+        let spots = 0
+        let score = 0
+        let spent = 0
+        // gives a tile another role and returns how much better the plot is for it
+        const set = (i, k) => {
+            const around = near[i]
+            let gained = -Number(mutates(i))
+            for (const j of around) gained -= Number(mutates(j))
+            const was = role[i]
+            role[i] = k
+            for (const j of around) {
+                if (was !== -1) count[j][was]--
+                if (k !== -1) count[j][k]++
+            }
+            gained += Number(mutates(i))
+            for (const j of around) gained += Number(mutates(j))
+            spots += gained
+            spent += cost(i, k) - cost(i, was)
+            const better = gained + worth(i, k) - worth(i, was)
+            score += better
+            return better
+        }
+
+        let best = null
+        const note = () => {
+            if (spots > 0 && (!best || score > best.score + 1e-9))
+                best = { score, spots, role: [...role] }
+        }
+
+        // start from what is there, so a plot that is planted well stays as it is
+        stands.forEach((k, i) => k !== -1 && set(i, k))
+        note()
+        // and otherwise from the fewest seeds that work, which a tight budget leaves no
+        // room to stumble upon
+        if (!best) {
+            const missing = i => need.map((n, k) => Math.max(0, n - count[i][k]))
+            const open = i => near[i].filter(j => role[j] === -1)
+            const bill = i => missing(i).reduce((sum, n, k) => sum + n * price[k], 0)
+            const seeds = i => missing(i).reduce((sum, n) => sum + n, 0)
+            const centre = tiles
+                .map((_, i) => i)
+                .filter(i => role[i] === -1 && open(i).length >= seeds(i) && bill(i) <= budget)
+                .sort((a, b) => bill(a) - bill(b) || open(b).length - open(a).length)[0]
+            if (centre !== undefined) {
+                const free = open(centre)
+                missing(centre).forEach((n, k) => {
+                    for (; n > 0; n--) set(free.pop(), k)
+                })
+                note()
+            }
+        }
+        const random = generator(1)
+        for (let step = 0; step < STEPS && tiles.length > 0; step++) {
+            const heat = 0.05 + START_HEAT * (1 - step / STEPS)
+            const i = Math.floor(random() * tiles.length)
+            const k = Math.floor(random() * (kinds.length + 1)) - 1
+            const was = role[i]
+            if (k === was) continue
+            if (spent + cost(i, k) - cost(i, was) > budget) continue
+            const better = set(i, k)
+            if (better >= 0 || random() < Math.exp(better / heat)) note()
+            else set(i, was)
+        }
+
+        if (!best) return null
+        best.role.forEach((k, i) => set(i, k))
+        // a parent that no tile needs only spreads
+        for (let i = 0; i < role.length; i++) {
+            const k = role[i]
+            const before = spots
+            if (k === -1) continue
+            set(i, -1)
+            if (spots < before) set(i, k)
+        }
+        const roles: Record<string, string | null> = {}
+        tiles.forEach((t, i) => (roles[`${t.x},${t.y}`] = role[i] === -1 ? null : kinds[role[i]]))
+        return { roles, spots }
+    }
+
+    return { layout }
+})()
+window.Alakazam.strategy.garden = api

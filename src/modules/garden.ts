@@ -234,6 +234,56 @@ export const api = (function () {
         return best
     }
 
+    //* layoutFor
+    // the plant every tile should hold for the current goal, or null when nothing can be
+    // planted for it. A full plot of seeds may cost at most this share of the bank. The
+    // fewest parents that work are always allowed: the game refuses what cannot be paid.
+    const SEED_SHARE = 0.5
+    let planned = { signature: '', plan: null }
+
+    function layoutFor(s, goal) {
+        if (!goal?.recipe?.parents.length || goal.spores) return null
+        const nursery = bestNursery(s, goal)
+        if (!nursery) return null
+        const { parents } = goal.recipe
+        const { cookies, cps } = live.readGlobals()
+        const prices = Object.fromEntries(
+            parents.map(key => [key, plants.seedPrice(key, income.grossCps(cps || 0))])
+        )
+        const least = nursery.missing.reduce((sum, key) => sum + prices[key], 0)
+        const budget = Math.max(least, (cookies || 0) * SEED_SHARE)
+        const tiles = s.empty
+            .map(tile => ({ x: tile.x, y: tile.y, plant: null }))
+            .concat(
+                s.occupied
+                    .filter(tile => replaceable(tile, s, goal))
+                    .map(tile => ({
+                        x: tile.x,
+                        y: tile.y,
+                        plant: tile.plant.key,
+                        dear: plants.VALUABLE.indexOf(tile.plant.key) !== -1
+                    }))
+            )
+            .sort((a, b) => a.y - b.y || a.x - b.x)
+        // working it out takes a few milliseconds, and little changes between ticks
+        const affordable = parents.map(key => Math.min(tiles.length, Math.floor(budget / prices[key])))
+        const signature = JSON.stringify([tiles, parents, affordable])
+        if (signature !== planned.signature) {
+            const plan = window.Alakazam.strategy.garden.layout({ tiles, parents, prices, budget })
+            planned = { signature, plan }
+        }
+        return planned.plan
+    }
+
+    //* replaceable
+    // A plant whose seed is still missing is what all of this is for, and one that pays
+    // out is worth its tile. Everything else stands where the layout wants it or goes.
+    function replaceable(tile, s, goal) {
+        const key = tile.plant?.key
+        if (!key || s.unlocked.indexOf(key) === -1) return false
+        return plants.VALUABLE.indexOf(key) === -1 || goal.recipe.parents.indexOf(key) !== -1
+    }
+
     //* isDying
     // the game fades a plant that will be gone at the next garden tick
     function isDying(tile) {
@@ -271,10 +321,9 @@ export const api = (function () {
         }
         if (goal && goal.recipe && goal.recipe.parents.indexOf(key) !== -1) {
             if (!Array.isArray(s.occupied) || !Array.isArray(s.empty)) return null
-            const nursery = bestNursery(s, goal)
-            if (nursery && nursery.matchedTiles.some(p => p.x === tile.x && p.y === tile.y)) {
-                return null
-            }
+            const placed = layoutFor(s, goal)?.roles[`${tile.x},${tile.y}`] === key
+            // a parent stands until its last tick, and then still pays what it can
+            if (placed) return plants.PAYOUTS[key] && isDying(tile) ? 'is about to die' : null
         }
         if (plants.VALUABLE.indexOf(key) !== -1) {
             return payoutReady(tile, key) ? 'pays out when harvested' : null
@@ -334,6 +383,15 @@ export const api = (function () {
         return true
     }
 
+    //* uproot
+    // clears a tile the layout needs, at any age. What stands there is checked on the page
+    // first, as for a harvest: the save may be a minute behind.
+    function uproot(tile) {
+        const el = tileEl(tile.x, tile.y)
+        if (!el || stageOf(tile) === null) return false
+        return withSeed(null, () => simulateClick(el))
+    }
+
     //* plant
     // planting is two clicks a player would also make: pick the seed, click the
     // tile. a locked seed has no button, so this fails quietly rather than
@@ -351,35 +409,6 @@ export const api = (function () {
         const icon = document.getElementById(`gardenTileIcon-${tile.x}-${tile.y}`)
         if (!icon || !el.contains(icon) || icon.style.display !== 'none') return false
         return withSeed(seed, () => simulateClick(el))
-    }
-
-    //* planPlanting
-    // pair each missing recipe parent with an empty tile adjacent to the chosen
-    // nursery tile while keeping that nursery tile empty for the mutation
-    function planPlanting(s, goal) {
-        const nursery = bestNursery(s, goal)
-        if (!nursery || nursery.missing.length === 0) return []
-
-        const pool = nursery.neighbors.slice()
-        const active = nursery.matchedTiles.slice()
-        const chosen = []
-
-        while (chosen.length < nursery.missing.length && pool.length > 0) {
-            let bestIdx = 0
-            let bestAdj = -1
-            for (let i = 0; i < pool.length; i++) {
-                const adj = active.filter(p => isAdjacent(p, pool[i])).length
-                if (adj > bestAdj) {
-                    bestAdj = adj
-                    bestIdx = i
-                }
-            }
-            const [tile] = pool.splice(bestIdx, 1)
-            chosen.push(tile)
-            active.push(tile)
-        }
-
-        return chosen.map((tile, i) => ({ key: nursery.missing[i], tile }))
     }
 
     //* preferSoil
@@ -552,11 +581,19 @@ export const api = (function () {
             return
         }
 
-        // then fill empty ground with whatever the current goal still lacks,
-        // always keeping an empty nursery tile for the mutation to appear in
+        // then clear what grew where a mutation should, and plant the parents that are
+        // still missing
+        const plan = layoutFor(s, goal)
+        if (!plan) return
+        for (const tile of s.occupied) {
+            if (!replaceable(tile, s, goal)) continue
+            if (plan.roles[`${tile.x},${tile.y}`] === tile.plant.key) continue
+            if (uproot(tile)) lastActionAt = Date.now()
+        }
         if (seedsInflated()) return
-        for (const step of planPlanting(s, goal)) {
-            if (plantAt(step.key, step.tile)) lastActionAt = Date.now()
+        for (const tile of s.empty) {
+            const key = plan.roles[`${tile.x},${tile.y}`]
+            if (key && plantAt(key, tile)) lastActionAt = Date.now()
         }
     }
 

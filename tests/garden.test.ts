@@ -498,7 +498,7 @@ function fullPlotBoot({ level = 3, unlocked = [0, 1], plot = [] }: Record<string
     }
 }
 
-test('tick plants only missing parents, stops once all parents are present, and keeps empty space', async () => {
+test('tick fills the layout around what is there, then leaves it alone, and keeps empty space', async () => {
     const plot = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => [0, 0]))
     // bakerWheat (id 0) already planted at (2, 2) on a level-1 (2x2) plot
     plot[2][2] = [1, 10]
@@ -531,20 +531,31 @@ test('tick plants only missing parents, stops once all parents are present, and 
     assert.equal(lastEmpty.planted.length, 0)
     assert.equal(lastEmpty.A.garden.state().empty.length, 1)
 
-    // when two parents sit at opposite corners with no shared empty neighbor,
-    // planPlanting still plants the missing partner adjacent to a viable nursery
+    // on a full plot most of the ground ends up next to both parents
     const nonAdjacent = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => [0, 0]))
     nonAdjacent[0][0] = [1, 10]
     nonAdjacent[5][5] = [2, 10]
     const split = fullPlotBoot({ level: 9, unlocked: [0, 1], plot: nonAdjacent })
     await split.A.store.ready('t')
     await split.tick()
-    assert.equal(split.planted.length, 1)
-    assert.equal(split.planted[0].key, 'thumbcorn')
-    assert.ok(
-        Math.abs(split.planted[0].x - 0) <= 2 && Math.abs(split.planted[0].y - 0) <= 2,
-        'partner is planted around a shared empty nursery near (0,0)'
-    )
+    const grown = split.planted
+        .map(p => ({ ...p, key: p.key }))
+        .concat([
+            { x: 0, y: 0, key: 'bakerWheat' },
+            { x: 5, y: 5, key: 'thumbcorn' }
+        ])
+    const touches = (x, y, key) =>
+        grown.some(p => p.key === key && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1)
+    let mutating = 0
+    for (let y = 0; y < 6; y++)
+        for (let x = 0; x < 6; x++)
+            if (
+                !grown.some(p => p.x === x && p.y === y) &&
+                touches(x, y, 'bakerWheat') &&
+                touches(x, y, 'thumbcorn')
+            )
+                mutating++
+    assert.ok(mutating >= 20, `only ${mutating} tiles can mutate`)
 
     // excess parent instances beyond what the chosen nursery uses are still harvested
     const distantMold = { x: 5, y: 5, plantId: 12, plant: split.A.data.plants.byKey('brownMold') }
@@ -681,4 +692,48 @@ test('a meddleweed is left to grow old while its spores are missing', async () =
     // a weed never seen before is wanted for its own seed
     const fresh = { ...s, unlocked: ['bakerWheat'] }
     assert.equal(h.A.garden.worthHarvesting(weed, fresh, goal), 'unlocks its seed')
+})
+
+test('a layout uses the ground well on every plot and is left as it is', () => {
+    const { data, strategy } = boot({}).A
+    const P = data.plants
+    const plan = (level, parents, more = {}, stands = {}) => {
+        const tiles = []
+        for (let y = 0; y < 6; y++)
+            for (let x = 0; x < 6; x++)
+                if (P.isTileUnlocked(x, y, level))
+                    tiles.push({ x, y, plant: stands[`${x},${y}`] || null })
+        return strategy.garden.layout({ tiles, parents, prices: {}, budget: 1, ...more })
+    }
+    const pair = ['bakerWheat', 'gildmillet']
+    const spots = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(level => plan(level, pair).spots)
+    const atLeast = [2, 4, 6, 8, 10, 12, 16, 20, 24]
+    assert.ok(
+        spots.every((n, i) => n >= atLeast[i]),
+        `tiles that can mutate by farm level: ${spots}`
+    )
+    assert.ok(plan(9, P.recipesFor('everdaisy')[0].parents).spots >= 8)
+    assert.ok(plan(9, P.recipesFor('queenbeetLump')[0].parents).spots >= 3)
+    assert.equal(plan(2, P.recipesFor('queenbeetLump')[0].parents), null, 'no room at all')
+
+    // planning a planted plot again may still find a better tile or two, and then settles
+    let now = plan(9, pair)
+    for (let pass = 0; pass < 3; pass++) {
+        const next = plan(9, pair, { budget: 0 }, now.roles)
+        assert.ok(next.spots >= now.spots, 'never for a worse layout')
+        now = next
+    }
+    const again = plan(9, pair, { budget: 0 }, now.roles)
+    assert.equal(JSON.stringify(again.roles), JSON.stringify(now.roles))
+})
+
+test('a layout stays within the budget for its seeds', () => {
+    const { layout } = boot({}).A.strategy.garden
+    const tiles = Array.from({ length: 36 }, (_, i) => ({ x: i % 6, y: Math.floor(i / 6), plant: null }))
+    const prices = { bakerWheat: 1, gildmillet: 15 }
+    for (const budget of [16, 40, 200]) {
+        const { roles, spots } = layout({ tiles, parents: ['bakerWheat', 'gildmillet'], prices, budget })
+        const bill = Object.values<any>(roles).reduce((sum, key) => sum + (prices[key] || 0), 0)
+        assert.ok(bill <= budget && spots > 0, `${bill} of ${budget} for ${spots} tiles`)
+    }
 })

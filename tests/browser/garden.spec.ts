@@ -263,5 +263,51 @@ test('no seed is bought for the hunt while a buff makes it dearer', async ({
         Date.now = () => now() + 60000
     })
     await tick(game)
-    expect(await planted()).toBe(2)
+    expect(await planted()).toBeGreaterThan(5)
+})
+
+test('the ground is planted for the most mutations and kept clear for them', async ({
+    game
+}: Record<string, any>) => {
+    await hunt(game, ['bakerWheat', 'thumbcorn'])
+    // the seeds are paid from the bank on the page, which climbs over a few frames
+    await game.waitForFunction(() => Alakazam.live.readGlobals().cookies > 9e11)
+    await tick(game)
+    const plot = () =>
+        game.evaluate(() => {
+            const garden = Game.Objects.Farm.minigame
+            const wanted = ['bakerWheat', 'thumbcorn']
+            let mutating = 0
+            garden.plot.forEach((row, y) =>
+                row.forEach((tile, x) => {
+                    if (tile[0]) return
+                    const near = [-1, 0, 1].flatMap(dy =>
+                        [-1, 0, 1].map(dx => garden.getTile(x + dx, y + dy)[0])
+                    )
+                    if (wanted.every(key => near.includes(garden.plants[key].id + 1))) mutating++
+                })
+            )
+            return { mutating, stray: garden.plot[0][0][0] }
+        })
+    expect((await plot()).mutating).toBeGreaterThanOrEqual(20)
+
+    // a stray seedling where a mutation could appear, and one whose seed is still missing
+    const spots = await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        const free = garden.plot.flatMap((row, y) => row.flatMap((tile, x) => (tile[0] ? [] : [[x, y]])))
+        const [a, b] = [free[0], free[free.length - 1]]
+        garden.plot[a[1]][a[0]] = [garden.plants.bakerWheat.id + 1, 1]
+        garden.plot[b[1]][b[0]] = [garden.plants.cronerice.id + 1, 1]
+        garden.buildPlot()
+        const now = Date.now
+        Date.now = () => now() + 60000
+        return [a, b]
+    })
+    await publish(game)
+    await tick(game)
+    const left = await game.evaluate(
+        spots => spots.map(([x, y]) => Game.Objects.Farm.minigame.plot[y][x][0]),
+        spots
+    )
+    expect(left).toEqual([0, 3])
 })
