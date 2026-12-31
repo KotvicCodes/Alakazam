@@ -263,15 +263,13 @@ export const api = (function () {
 
     function layoutFor(s, goal) {
         if (!goal?.recipe?.parents.length || goal.spores) return null
-        const nursery = nurseryFor(s, goal)
-        if (!nursery) return null
+        if (!nurseryFor(s, goal)) return null
         const { parents } = goal.recipe
         const { cookies, cps } = live.readGlobals()
         const prices = Object.fromEntries(
             parents.map(key => [key, plants.seedPrice(key, income.grossCps(cps || 0))])
         )
-        const least = nursery.missing.reduce((sum, key) => sum + prices[key], 0)
-        const budget = Math.max(least, (cookies || 0) * SEED_SHARE)
+        const budget = (cookies || 0) * SEED_SHARE
         const tiles = s.empty
             .map(tile => ({ x: tile.x, y: tile.y, plant: null }))
             .concat(
@@ -288,7 +286,11 @@ export const api = (function () {
         // working it out takes a few milliseconds, and little changes between ticks
         const affordable = parents.map(key => Math.min(tiles.length, Math.floor(budget / prices[key])))
         const signature = JSON.stringify([tiles, parents, affordable])
-        if (signature !== planned.signature) {
+        const bill = tiles.reduce((sum, { x, y, plant }) => {
+            const key = planned.plan?.roles[`${x},${y}`]
+            return key && key !== plant ? sum + prices[key] : sum
+        }, 0)
+        if (signature !== planned.signature || bill > budget) {
             const plan = window.Alakazam.strategy.garden.layout({ tiles, parents, prices, budget })
             planned = { signature, plan }
         }

@@ -34,8 +34,9 @@ export const api = (function () {
     // `tiles` are the ones that can be used, each with the plant key standing on it or
     // null, and whether that is a `dear` one. `parents` is the recipe, `prices` what a
     // seed of each costs, and `budget` what all the seeds still to be planted may cost
-    // together. Returns the plant each tile should hold, by "x,y", and how many tiles
-    // are left that can mutate.
+    // together. The cheapest way to a single tile that can mutate is always allowed.
+    // Returns the plant each tile should hold, by "x,y", and how many tiles are left that
+    // can mutate.
     function layout({ tiles, parents, prices, budget }: Record<string, any>) {
         const kinds = [...new Set<string>(parents)]
         const need = kinds.map(kind => parents.filter(p => p === kind).length)
@@ -52,6 +53,14 @@ export const api = (function () {
         const mutates = i => role[i] === -1 && need.every((n, k) => count[i][k] >= n)
         const worth = (i, k) => (k !== -1 && stands[i] === k ? (tiles[i].dear ? KEEP_DEAR : KEEP) : 0)
         const cost = (i, k) => (k === -1 || stands[i] === k ? 0 : price[k])
+
+        // what the seeds around a tile come to that it lacks as things stand
+        const missing = i =>
+            need.map((n, k) => Math.max(0, n - near[i].filter(j => stands[j] === k).length))
+        const bill = i => missing(i).reduce((sum, n, k) => sum + n * price[k], 0)
+        const bills = tiles.map((_, i) => (near[i].length < parents.length ? Infinity : bill(i)))
+        const least = Math.min(...bills)
+        const limit = least < Infinity ? Math.max(budget, least) : budget
 
         let spots = 0
         let score = 0
@@ -87,22 +96,23 @@ export const api = (function () {
         note()
         // and otherwise from the fewest seeds that work, which a tight budget leaves no
         // room to stumble upon
-        if (!best) {
-            const missing = i => need.map((n, k) => Math.max(0, n - count[i][k]))
-            const open = i => near[i].filter(j => role[j] === -1)
-            const bill = i => missing(i).reduce((sum, n, k) => sum + n * price[k], 0)
-            const seeds = i => missing(i).reduce((sum, n) => sum + n, 0)
+        if (!best && least < Infinity) {
+            const open = i => [i, ...near[i]].filter(j => role[j] === -1).length
             const centre = tiles
                 .map((_, i) => i)
-                .filter(i => role[i] === -1 && open(i).length >= seeds(i) && bill(i) <= budget)
-                .sort((a, b) => bill(a) - bill(b) || open(b).length - open(a).length)[0]
-            if (centre !== undefined) {
-                const free = open(centre)
-                missing(centre).forEach((n, k) => {
-                    for (; n > 0; n--) set(free.pop(), k)
-                })
-                note()
-            }
+                .filter(i => bills[i] === least)
+                .sort((a, b) => open(b) - open(a))[0]
+            const lacks = missing(centre)
+            // what the recipe has no use for makes way, empty ground first
+            const spare = need.slice()
+            const free = near[centre]
+                .filter(j => stands[j] === -1 || --spare[stands[j]] < 0)
+                .sort((a, b) => stands[b] - stands[a])
+            set(centre, -1)
+            lacks.forEach((n, k) => {
+                for (; n > 0; n--) set(free.pop(), k)
+            })
+            note()
         }
         const random = generator(1)
         for (let step = 0; step < STEPS && tiles.length > 0; step++) {
@@ -111,7 +121,7 @@ export const api = (function () {
             const k = Math.floor(random() * (kinds.length + 1)) - 1
             const was = role[i]
             if (k === was) continue
-            if (spent + cost(i, k) - cost(i, was) > budget) continue
+            if (spent + cost(i, k) - cost(i, was) > limit) continue
             const better = set(i, k)
             if (better >= 0 || random() < Math.exp(better / heat)) note()
             else set(i, was)
