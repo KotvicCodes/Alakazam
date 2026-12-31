@@ -265,3 +265,65 @@ test('no seed is bought for the hunt while a buff makes it dearer', async ({
     await tick(game)
     expect(await planted()).toBe(2)
 })
+
+for (const open of [true, false]) {
+    test(`the soil is changed with the garden ${open ? 'open' : 'closed'}`, async ({
+        game
+    }: Record<string, any>) => {
+        await finish(game, { sacrificed: 1 })
+        const soilOn = async farms => {
+            await game.evaluate(
+                ({ open, farms }) => {
+                    const farm = Game.Objects.Farm
+                    farm.amount = farms
+                    farm.minigame.soil = 0
+                    farm.minigame.nextSoil = 0
+                    // the panel is built with every soil greyed out
+                    farm.minigame.buildPanel()
+                    farm.switchMinigame(open)
+                    const now = Date.now
+                    Date.now = () => now() + 60000
+                },
+                { open, farms }
+            )
+            await publish(game)
+            await tick(game)
+            return game.evaluate(() => Game.Objects.Farm.minigame.soil)
+        }
+        expect(await soilOn(99)).toBe(0)
+        expect(await soilOn(100)).toBe(2)
+    })
+}
+
+for (const open of [true, false]) {
+    test(`a new seed is harvested with the garden ${open ? 'open' : 'closed'}`, async ({
+        game
+    }: Record<string, any>) => {
+        await finish(game, { sacrificed: 1 })
+        await game.evaluate(open => {
+            const garden = Game.Objects.Farm.minigame
+            const { bakeberry } = garden.plants
+            bakeberry.unlocked = 0
+            bakeberry.l.classList.add('locked')
+            garden.getUnlockedN()
+            garden.plot[2][2] = [bakeberry.id + 1, bakeberry.mature - 1]
+            garden.buildPlot()
+            Game.Objects.Farm.switchMinigame(open)
+        }, open)
+        await publish(game)
+        await tick(game)
+        const unlocked = () => game.evaluate(() => Game.Objects.Farm.minigame.plants.bakeberry.unlocked)
+        expect(await unlocked()).toBe(0)
+        // it ripens while nobody is looking, and the game redraws the plot by itself
+        await game.evaluate(() => {
+            const garden = Game.Objects.Farm.minigame
+            garden.plot[2][2][1] = garden.plants.bakeberry.mature
+            garden.toRebuild = true
+            const now = Date.now
+            Date.now = () => now() + 60000
+        })
+        await game.waitForFunction(() => !Game.Objects.Farm.minigame.toRebuild)
+        await tick(game)
+        expect(await unlocked()).toBe(1)
+    })
+}
