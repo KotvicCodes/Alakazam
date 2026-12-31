@@ -93,6 +93,7 @@ export const api = (function () {
     function nextGoal(s) {
         let best = null
         const sprouted = (s.occupied || []).map(tile => tile.plant?.key)
+        let quickWaits = false
         const slots = s.plotTiles ?? SIZE * SIZE
         for (const plant of plants.PLANTS) {
             if (s.unlocked.indexOf(plant.key) !== -1 || sprouted.indexOf(plant.key) !== -1) continue
@@ -102,13 +103,16 @@ export const api = (function () {
                 // Total plot size alone cannot establish room for a recipe.
                 // Immortal plants may permanently block every eight-parent
                 // nursery while another mutation remains possible nearby.
-                if (Array.isArray(s.occupied) && Array.isArray(s.empty) && !bestNursery(s, candidate))
+                if (Array.isArray(s.occupied) && Array.isArray(s.empty) && !nurseryFor(s, candidate)) {
+                    // on a full plot nothing has room, and a quick one only waits for some
+                    if (s.empty.length === 0 && recipe.chance >= QUICK_CHANCE) quickWaits = true
                     continue
+                }
                 if (!best || recipe.chance > best.recipe.chance) best = candidate
             }
         }
         if (best && best.recipe.chance >= QUICK_CHANCE) return best
-        return sporeGoal(s) || best
+        return quickWaits ? null : sporeGoal(s) || best
     }
 
     //* sporeGoal
@@ -238,6 +242,17 @@ export const api = (function () {
         return best
     }
 
+    //* nurseryFor
+    // the same with what may be uprooted for it out of the way, when there is no room
+    // for it as things stand
+    function nurseryFor(s, goal) {
+        const nursery = bestNursery(s, goal)
+        if (nursery || !Array.isArray(s.occupied) || !Array.isArray(s.empty)) return nursery
+        const inTheWay = s.occupied.filter(tile => replaceable(tile, s, goal))
+        const left = s.occupied.filter(tile => !inTheWay.includes(tile))
+        return bestNursery({ ...s, occupied: left, empty: s.empty.concat(inTheWay) }, goal)
+    }
+
     //* layoutFor
     // the plant every tile should hold for the current goal, or null when nothing can be
     // planted for it. A full plot of seeds may cost at most this share of the bank. The
@@ -247,7 +262,7 @@ export const api = (function () {
 
     function layoutFor(s, goal) {
         if (!goal?.recipe?.parents.length || goal.spores) return null
-        const nursery = bestNursery(s, goal)
+        const nursery = nurseryFor(s, goal)
         if (!nursery) return null
         const { parents } = goal.recipe
         const { cookies, cps } = live.readGlobals()

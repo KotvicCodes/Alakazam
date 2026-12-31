@@ -198,24 +198,10 @@ export const api = (function () {
 
         const total = Math.max(1, inputs.cps + inputs.clickCps)
         const rowOf = id => choice.table.find(r => r.aura === id) || null
-        const pairGain = (a, b) => {
-            const first = rowOf(a)
-            const second = dragon.slot2 ? rowOf(b) : null
-            const firstGain = first ? first.gain : 0
-            const secondGain = second ? second.gain : 0
-            if (!first || !second) return firstGain + secondGain
-            const firstMult = first.mult || first.score
-            const secondMult = second.mult || second.score
-            if (second.aura === 18 && firstMult > 1) {
-                return firstGain + secondGain - 0.1 * first.gain * (1 - 1 / firstMult)
-            }
-            if (first.aura === 18 && secondMult > 1) {
-                return firstGain + secondGain - 0.1 * second.gain * (1 - 1 / secondMult)
-            }
-            return firstGain + secondGain
-        }
-        const wanted = pairGain(choice.primary, choice.secondary)
-        const have = pairGain(dragon.aura, dragon.aura2)
+        const { pairGain } = window.Alakazam.strategy.dragon
+        const gainOf = (a, b) => pairGain(rowOf(a), dragon.slot2 ? rowOf(b) : null)
+        const wanted = gainOf(choice.primary, choice.secondary)
+        const have = gainOf(dragon.aura, dragon.aura2)
         if (choice.primary === dragon.aura && (!dragon.slot2 || choice.secondary === dragon.aura2)) {
             return false
         }
@@ -476,7 +462,6 @@ export const api = (function () {
                 aura: row.name,
                 score: Math.round(row.score * 1000) / 1000,
                 gain: row.gain,
-                assumed: row.assumed,
                 why: row.why
             }))
         )

@@ -288,7 +288,7 @@ test('plantAt refuses to click a locked tile whose DOM element is hidden', async
     assert.equal(h.tile.events.includes('click'), false)
 })
 
-test('an immortal blocker cannot trap the garden on an impossible Juicy Queenbeet goal', () => {
+test('an immortal plant only blocks a Juicy Queenbeet while its own seed is missing', () => {
     const plants = boot({}).A.data.plants
     const unlocked = plants.PLANTS.flatMap((p, id) =>
         p.key !== 'goldenClover' && p.key !== 'queenbeetLump' ? [id] : []
@@ -305,12 +305,11 @@ test('an immortal blocker cannot trap the garden on an impossible Juicy Queenbee
     const state = h.A.garden.state()
     assert.equal(state.plotTiles, 9)
     assert.equal(state.empty.length, 8)
-    assert.equal(h.A.garden.nextGoal(state).plant.key, 'goldenClover')
-    // Removing the blocker restores a real 3x3 nursery, so the higher chance
-    // Juicy Queenbeet recipe becomes eligible again.
-    state.empty.push({ x: 3, y: 3 })
-    state.occupied = []
+    // an elderwort whose seed is logged can be uprooted, which leaves a real 3x3 nursery
     assert.equal(h.A.garden.nextGoal(state).plant.key, 'queenbeetLump')
+    // and one that is still wanted stays, so the best that fits around it comes first
+    const wanted = { ...state, unlocked: state.unlocked.filter(key => key !== 'elderwort') }
+    assert.equal(h.A.garden.nextGoal(wanted).plant.key, 'goldenClover')
 })
 
 test('nextGoal targets queenbeetLump when queenbeet is unlocked and 9+ tiles exist', () => {
@@ -676,6 +675,27 @@ test('the hunt turns to meddleweed once only slow mutations are left', () => {
     // the last one missing is all there is to wait for
     assert.equal(goal([...slow, 'meddleweed', 'brownMold'], ['crumbspore']).spores?.growing, undefined)
     assert.equal(goal([...slow, ...P.SPORES.keys]).spores, undefined, 'and then the hunt goes on')
+})
+
+test('a full plot does not send the hunt after spores while a quick mutation is left', () => {
+    const { A } = boot({})
+    const P = A.data.plants
+    const tiles = [0, 1, 2].flatMap(y => [0, 1, 2].map(x => ({ x, y })))
+    const crops = tiles.map((tile, i) => ({
+        ...tile,
+        plant: P.byKey(i % 2 ? 'thumbcorn' : 'bakerWheat')
+    }))
+    const goal = (unlocked, occupied, empty) =>
+        A.garden.nextGoal({ unlocked, plotTiles: 9, occupied, empty })
+    const early = ['bakerWheat', 'thumbcorn']
+    assert.equal(goal(early, crops, []).plant.key, 'cronerice', 'the crops make room for it')
+    // what is still missing its seed is not cleared, so there the hunt waits
+    const sprouts = tiles.map(tile => ({ ...tile, plant: P.byKey('ichorpuff') }))
+    assert.equal(goal(early, sprouts, []), null)
+    assert.equal(goal(early, crops.slice(1), tiles.slice(0, 1)).plant.key, 'cronerice')
+    // with nothing quick left a full plot is no reason to stop
+    const slow = [...early, 'cronerice', 'gildmillet', 'clover', 'shimmerlily', 'elderwort']
+    assert.ok(goal(slow, crops, []).spores)
 })
 
 test('a meddleweed is left to grow old while its spores are missing', async () => {
