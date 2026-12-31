@@ -267,6 +267,35 @@ test('no seed is bought for the hunt while a buff makes it dearer', async ({
 })
 
 for (const open of [true, false]) {
+    test(`the soil is changed with the garden ${open ? 'open' : 'closed'}`, async ({
+        game
+    }: Record<string, any>) => {
+        await finish(game, { sacrificed: 1 })
+        const soilOn = async farms => {
+            await game.evaluate(
+                ({ open, farms }) => {
+                    const farm = Game.Objects.Farm
+                    farm.amount = farms
+                    farm.minigame.soil = 0
+                    farm.minigame.nextSoil = 0
+                    // the panel is built with every soil greyed out
+                    farm.minigame.buildPanel()
+                    farm.switchMinigame(open)
+                    const now = Date.now
+                    Date.now = () => now() + 60000
+                },
+                { open, farms }
+            )
+            await publish(game)
+            await tick(game)
+            return game.evaluate(() => Game.Objects.Farm.minigame.soil)
+        }
+        expect(await soilOn(99)).toBe(0)
+        expect(await soilOn(100)).toBe(2)
+    })
+}
+
+for (const open of [true, false]) {
     test(`a new seed is harvested with the garden ${open ? 'open' : 'closed'}`, async ({
         game
     }: Record<string, any>) => {
