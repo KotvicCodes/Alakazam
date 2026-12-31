@@ -277,8 +277,11 @@ chains pay out of the bank link by link.
   "Inspired checklist", and it cannot buy the research that starts the
   grandmapocalypse: the game's own button skips the tech pool.
 - **Garden** — reads the plot and seed log from the save, hunts the next reachable
-  mutation, harvests anything that unlocks a seed or pays out, and switches to
-  wood chips to triple mutation chances while hunting. Crops that pay cookies
+  mutation and harvests anything that unlocks a seed or pays out. It grows plants on
+  fertilizer and switches to wood chips, which triple mutation chances, once
+  something can mutate. The parents go where as many
+  empty tiles as possible can mutate, for at most half of the bank, and whatever
+  grows in the way is uprooted. Crops that pay cookies
   are capped by the bank, so ripe ones wait for a bank that covers them, or for
   their last tick. Brown mold and crumbspore, which half the log grows from, come
   out of meddleweed: once only slow mutations are left it waits for a wild one on
