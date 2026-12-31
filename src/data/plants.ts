@@ -11,42 +11,50 @@ export const api = (function () {
     // unlocking the whole seed log is a matter of leaving the right pair planted
     // and waiting, not of doing anything clever.
 
-    // in save order. the index is the id.
+    // in save order. the index is the id. A seed costs so many `minutes` of production,
+    // and at the `least` so many cookies.
     const PLANTS = [
-        { key: 'bakerWheat', name: "Baker's wheat", tier: 1 },
-        { key: 'thumbcorn', name: 'Thumbcorn', tier: 1 },
-        { key: 'cronerice', name: 'Cronerice', tier: 2 },
-        { key: 'gildmillet', name: 'Gildmillet', tier: 2 },
-        { key: 'clover', name: 'Ordinary clover', tier: 2 },
-        { key: 'goldenClover', name: 'Golden clover', tier: 3 },
-        { key: 'shimmerlily', name: 'Shimmerlily', tier: 3 },
-        { key: 'elderwort', name: 'Elderwort', tier: 3 },
-        { key: 'bakeberry', name: 'Bakeberry', tier: 4 },
-        { key: 'chocoroot', name: 'Chocoroot', tier: 4 },
-        { key: 'whiteChocoroot', name: 'White chocoroot', tier: 4 },
-        { key: 'whiteMildew', name: 'White mildew', tier: 1 },
-        { key: 'brownMold', name: 'Brown mold', tier: 1 },
-        { key: 'meddleweed', name: 'Meddleweed', tier: 1 },
-        { key: 'whiskerbloom', name: 'Whiskerbloom', tier: 4 },
-        { key: 'chimerose', name: 'Chimerose', tier: 4 },
-        { key: 'nursetulip', name: 'Nursetulip', tier: 5 },
-        { key: 'drowsyfern', name: 'Drowsyfern', tier: 5 },
-        { key: 'wardlichen', name: 'Wardlichen', tier: 5 },
-        { key: 'keenmoss', name: 'Keenmoss', tier: 5 },
-        { key: 'queenbeet', name: 'Queenbeet', tier: 6 },
-        { key: 'queenbeetLump', name: 'Juicy queenbeet', tier: 6, unplantable: true },
-        { key: 'duketater', name: 'Duketater', tier: 6 },
-        { key: 'crumbspore', name: 'Crumbspore', tier: 1 },
-        { key: 'doughshroom', name: 'Doughshroom', tier: 6 },
-        { key: 'glovemorel', name: 'Glovemorel', tier: 6 },
-        { key: 'cheapcap', name: 'Cheapcap', tier: 6 },
-        { key: 'foolBolete', name: "Fool's bolete", tier: 6 },
-        { key: 'wrinklegill', name: 'Wrinklegill', tier: 6 },
-        { key: 'greenRot', name: 'Green rot', tier: 6 },
-        { key: 'shriekbulb', name: 'Shriekbulb', tier: 7 },
-        { key: 'tidygrass', name: 'Tidygrass', tier: 7 },
-        { key: 'everdaisy', name: 'Everdaisy', tier: 7 },
-        { key: 'ichorpuff', name: 'Ichorpuff', tier: 7 }
+        { key: 'bakerWheat', name: "Baker's wheat", tier: 1, minutes: 1, least: 30 },
+        { key: 'thumbcorn', name: 'Thumbcorn', tier: 1, minutes: 5, least: 100 },
+        { key: 'cronerice', name: 'Cronerice', tier: 2, minutes: 15, least: 250 },
+        { key: 'gildmillet', name: 'Gildmillet', tier: 2, minutes: 15, least: 1500 },
+        { key: 'clover', name: 'Ordinary clover', tier: 2, minutes: 25, least: 77777 },
+        { key: 'goldenClover', name: 'Golden clover', tier: 3, minutes: 125, least: 777777777777 },
+        { key: 'shimmerlily', name: 'Shimmerlily', tier: 3, minutes: 60, least: 777777 },
+        { key: 'elderwort', name: 'Elderwort', tier: 3, minutes: 180, least: 1e8 },
+        { key: 'bakeberry', name: 'Bakeberry', tier: 4, minutes: 45, least: 1e8 },
+        { key: 'chocoroot', name: 'Chocoroot', tier: 4, minutes: 15, least: 100000 },
+        { key: 'whiteChocoroot', name: 'White chocoroot', tier: 4, minutes: 15, least: 100000 },
+        { key: 'whiteMildew', name: 'White mildew', tier: 1, minutes: 20, least: 9999 },
+        { key: 'brownMold', name: 'Brown mold', tier: 1, minutes: 20, least: 9999 },
+        { key: 'meddleweed', name: 'Meddleweed', tier: 1, minutes: 1, least: 10 },
+        { key: 'whiskerbloom', name: 'Whiskerbloom', tier: 4, minutes: 20, least: 1e6 },
+        { key: 'chimerose', name: 'Chimerose', tier: 4, minutes: 15, least: 242424 },
+        { key: 'nursetulip', name: 'Nursetulip', tier: 5, minutes: 40, least: 1e9 },
+        { key: 'drowsyfern', name: 'Drowsyfern', tier: 5, minutes: 90, least: 100000 },
+        { key: 'wardlichen', name: 'Wardlichen', tier: 5, minutes: 10, least: 10000 },
+        { key: 'keenmoss', name: 'Keenmoss', tier: 5, minutes: 50, least: 1e6 },
+        { key: 'queenbeet', name: 'Queenbeet', tier: 6, minutes: 90, least: 1e9 },
+        {
+            key: 'queenbeetLump',
+            name: 'Juicy queenbeet',
+            tier: 6,
+            minutes: 120,
+            least: 1e12,
+            unplantable: true
+        },
+        { key: 'duketater', name: 'Duketater', tier: 6, minutes: 480, least: 1e12 },
+        { key: 'crumbspore', name: 'Crumbspore', tier: 1, minutes: 10, least: 999 },
+        { key: 'doughshroom', name: 'Doughshroom', tier: 6, minutes: 100, least: 1e8 },
+        { key: 'glovemorel', name: 'Glovemorel', tier: 6, minutes: 30, least: 10000 },
+        { key: 'cheapcap', name: 'Cheapcap', tier: 6, minutes: 40, least: 100000 },
+        { key: 'foolBolete', name: "Fool's bolete", tier: 6, minutes: 15, least: 10000 },
+        { key: 'wrinklegill', name: 'Wrinklegill', tier: 6, minutes: 20, least: 1e6 },
+        { key: 'greenRot', name: 'Green rot', tier: 6, minutes: 60, least: 1e6 },
+        { key: 'shriekbulb', name: 'Shriekbulb', tier: 7, minutes: 60, least: 4444444444444 },
+        { key: 'tidygrass', name: 'Tidygrass', tier: 7, minutes: 90, least: 1e14 },
+        { key: 'everdaisy', name: 'Everdaisy', tier: 7, minutes: 180, least: 1e20 },
+        { key: 'ichorpuff', name: 'Ichorpuff', tier: 7, minutes: 120, least: 987654321 }
     ]
 
     //* Mutations
@@ -186,6 +194,13 @@ export const api = (function () {
         return PLANTS[id] ? { id, ...PLANTS[id] } : null
     }
 
+    //* seedPrice
+    // `cps` with everything the price follows: buffs, and what the wrinklers eat
+    function seedPrice(key, cps) {
+        const { minutes, least } = byKey(key)
+        return Math.max(least, cps * minutes * 60)
+    }
+
     //* recipesFor
     // every way to grow a given plant, best chance first
     function recipesFor(key) {
@@ -218,6 +233,7 @@ export const api = (function () {
         PLOT_LIMITS,
         byKey,
         byId,
+        seedPrice,
         recipesFor,
         reachable,
         isTileUnlocked
