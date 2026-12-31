@@ -442,12 +442,40 @@ export const api = (function () {
     const SOIL_CHOICES = {
         finished: { soils: ['clay'], why: 'for stronger crops' },
         spores: { soils: ['fertilizer', 'dirt'], why: 'to let meddleweed grow' },
-        hunting: { soils: ['woodChips'], why: 'to triple mutation chances' }
+        // until anything can mutate, and once it only has to ripen, all that counts is
+        // how often the garden ticks: every three minutes instead of five
+        growing: { soils: ['fertilizer'], why: 'so that plants grow faster' },
+        hunting: { soils: ['woodChips', 'fertilizer'], why: 'for more mutations' }
+    }
+
+    //* mutatesNow
+    // whether some empty tile has all the parents it needs next to it, fully grown. When
+    // the page does not show how far they are, they might be.
+    function mutatesNow(s, goal) {
+        if (!goal) return false
+        const { parents } = goal.recipe
+        const near = s.occupied
+            .filter(tile => parents.indexOf(tile.plant?.key) !== -1)
+            .map(tile => ({ ...tile, stage: stageOf(tile) }))
+        if (near.some(tile => tile.stage === null)) return true
+        const grown = near.filter(tile => tile.stage === 4)
+        return s.empty.some(spot =>
+            parents.every(
+                key =>
+                    grown.filter(tile => tile.plant.key === key && isAdjacent(tile, spot)).length >=
+                    parents.filter(other => other === key).length
+            )
+        )
+    }
+
+    function soilFor(s, goal) {
+        if (s.complete) return 'finished'
+        if (goal?.spores) return 'spores'
+        return mutatesNow(s, goal) ? 'hunting' : 'growing'
     }
 
     function preferSoil(s, goal) {
-        const { soils, why } =
-            SOIL_CHOICES[s.complete ? 'finished' : goal?.spores ? 'spores' : 'hunting']
+        const { soils, why } = SOIL_CHOICES[soilFor(s, goal)]
         for (const key of soils) {
             const soil = plants.SOILS.find(soil => soil.key === key)
             const el = soil && document.getElementById('gardenSoil-' + soil.id)
