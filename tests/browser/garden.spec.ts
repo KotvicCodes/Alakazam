@@ -331,3 +331,39 @@ test('a plot full of crops is cleared for the next mutation', async ({ game }: R
     expect(left).toBeGreaterThan(0)
     expect(left).toBeLessThan(18)
 })
+
+test('the soil follows what the garden is waiting for', async ({ game }: Record<string, any>) => {
+    await hunt(game, ['bakerWheat', 'thumbcorn'])
+    const soilAfter = async (setup: string) => {
+        await game.evaluate(setup => {
+            const garden = Game.Objects.Farm.minigame
+            const { bakerWheat, thumbcorn } = garden.plants
+            const put = (x, y, plant, age) => (garden.plot[y][x] = [plant.id + 1, age])
+            for (const tile of garden.plot.flat()) tile[0] = tile[1] = 0
+            const age = setup === 'seedlings' ? 1 : 60
+            if (setup !== 'nothing') {
+                put(1, 1, bakerWheat, age)
+                put(3, 1, thumbcorn, age)
+            }
+            garden.nextSoil = 0
+            garden.buildPlot()
+            const now = Date.now
+            Date.now = () => now() + 60000
+        }, setup)
+        // the soils on offer are only marked when the game next draws them
+        await game.waitForFunction(
+            () =>
+                document.querySelectorAll('#gardenSoil-1:not(.disabled), #gardenSoil-4:not(.disabled)')
+                    .length === 2
+        )
+        await publish(game)
+        await tick(game)
+        return game.evaluate(() => {
+            const garden = Game.Objects.Farm.minigame
+            return garden.soilsById[garden.soil].key
+        })
+    }
+    expect(await soilAfter('nothing')).toBe('fertilizer')
+    expect(await soilAfter('seedlings')).toBe('fertilizer')
+    expect(await soilAfter('grown')).toBe('woodchips')
+})
