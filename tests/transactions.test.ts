@@ -395,16 +395,25 @@ test('lump confirmation rechecks changed balances, levels, costs and settings', 
     }
 })
 
-function marketBoot(goods, { hoverRedraw = false }: Record<string, any> = {}) {
+function marketBoot(goods, { hoverRedraw = false, drawn = true, ...more }: Record<string, any> = {}) {
     const h = boot({
         save: fx.save({
             rawCps: 10,
             levels: { 5: 1 },
-            amounts: { 5: 10 },
-            minigames: { 5: fx.market({ goods }) }
+            amounts: { 5: 10, ...more.amounts },
+            minigames: { 5: fx.market({ goods, ...more }) }
         }).raw,
         game: { bank: 1e6 }
     })
+    if (drawn) h.game.doc.getElementById('row5').classList.add('onMinigame')
+    let ahead = 0
+    const now = () => Date.now() + ahead
+    h.ctx.Date = class extends Date {
+        static now() {
+            return now()
+        }
+    }
+    Object.assign(h, { now, advance: ms => (ahead += ms) })
     goods.forEach((good, id) => {
         const row = new El('div', { id: `bankGood-${id}` })
         h.game.doc.body.append(row)
@@ -571,6 +580,37 @@ test('one pass trades every good that is due, sales first', async () => {
         'attempt buy 2',
         'attempt buy 0'
     ])
+})
+
+test('while the market is not drawn the save is traded on, once per save', async () => {
+    const goods = [
+        { val: 5, mode: 3, capacity: 900 },
+        { val: 5, mode: 4, stock: 40, capacity: 900 },
+        // no building of this one was ever owned, so there is nowhere to put it
+        { val: 5, mode: 3, capacity: 900 }
+    ]
+    const h = marketBoot(goods, { drawn: false, amounts: { 2: 400, 3: 400 } })
+    const page = (id, text) => (h.game.doc.getElementById(id).innerText = text)
+    // what the page said the last time anyone looked
+    page('bankGood-0-stockMax', '/11')
+    page('bankGood-1-stock', '0')
+    const bought = []
+    for (const size of ['1', '10', '100', 'Max'])
+        h.game.doc
+            .getElementById(`bankGood-0_${size}`)
+            .addEventListener('click', () => bought.push(size))
+
+    await marketTick(h)
+    assert.deepEqual(h.game.state.log, ['attempt sell 1', 'attempt buy 0'])
+    assert.deepEqual(bought, ['100'], 'never Max, which could take the whole bank')
+
+    h.advance(61000)
+    await marketTick(h)
+    assert.equal(h.game.state.log.length, 2, 'nothing more until a save shows what came of it')
+
+    h.A.save.stats = () => ({ savedAt: h.now() })
+    await marketTick(h)
+    assert.equal(h.game.state.log.length, 4)
 })
 
 test('no stock is bought while a golden cookie may have started a chain', async () => {

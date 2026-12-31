@@ -104,3 +104,71 @@ test('a pass buys and sells through the real buttons and stays in budget', async
     expect(result.spent).toBeGreaterThan(0)
     expect(result.spent).toBeLessThan(5e7)
 })
+
+test('the room in a warehouse is worked out as the game does', async ({ game }: Record<string, any>) => {
+    await minigame(game, 'Bank')
+    const wrong = await game.evaluate(() => {
+        const market = Game.Objects.Bank.minigame
+        const { capacityOf } = Alakazam.strategy.market
+        const good = market.goodsById[3]
+        const out = []
+        for (const office of [0, 1, 2, 3, 4, 5])
+            for (const highest of [1, 77, 301])
+                for (const level of [0, 1, 7]) {
+                    market.officeLevel = office
+                    Object.assign(good.building, { highest, level })
+                    const [ours, theirs] = [
+                        capacityOf(good.building, office),
+                        market.getGoodMaxStock(good)
+                    ]
+                    if (ours !== theirs) out.push({ office, highest, level, ours, theirs })
+                }
+        return out
+    })
+    expect(wrong).toEqual([])
+})
+
+for (const [why, hide] of <[string, string][]>[
+    ['the panel is closed', 'Game.Objects.Bank.switchMinigame(false)'],
+    ['a menu is open', "Game.ShowMenu('stats')"]
+]) {
+    test(`trades on the save while ${why}`, async ({ game }: Record<string, any>) => {
+        await minigame(game, 'Bank')
+        await game.evaluate(hide => {
+            const market = Game.Objects.Bank.minigame
+            // no price moves in between
+            market.tickT = 0
+            market.tick = () => {}
+            Game.cookies = Game.cookiesEarned = 1e8
+            for (const good of market.goodsById) {
+                Object.assign(good, { val: 10, mode: 0, d: 0, stock: 0, last: 0 })
+                good.building.highest = 0
+            }
+            market.toRedraw = 2
+            Game.drawT = 0
+            market.draw()
+            ;(0, eval)(hide)
+            // all of this happens while the page is not being drawn
+            for (const id of [0, 1]) market.goodsById[id].building.highest = 250
+            market.goodsById[0].mode = 3
+            Object.assign(market.goodsById[1], { mode: 4, stock: 60 })
+            Alakazam.store.setSetting('enabled', true)
+            Alakazam.store.setSetting('marketTrading', true)
+        }, hide)
+        await publish(game)
+        await game.waitForFunction(() => Alakazam.live.readGlobals().cookies > 9.9e7)
+        const pass = () =>
+            game.evaluate(async () => {
+                await Alakazam.registry.get('market').tick()
+                const now = Date.now
+                Date.now = () => now() + 61000
+                return Game.Objects.Bank.minigame.goodsById.slice(0, 2).map(good => good.stock)
+            })
+        expect(await pass()).toEqual([100, 0])
+        // the save still says there is nothing in stock
+        expect(await pass()).toEqual([100, 0])
+        await game.evaluate(() => (Game.time = Date.now()))
+        await publish(game)
+        expect(await pass()).toEqual([200, 0])
+    })
+}

@@ -46,14 +46,27 @@ export const api = (function () {
     //* orderFor
     // The largest order the store has a button for that fits the budget. The game's Max
     // spends the whole bank if the warehouse has room for it, so it is only used when
-    // filling the warehouse costs less than that.
-    function orderFor(room, unitCost, budget) {
+    // filling the warehouse costs less than that, and `exact` figures say so: with a price
+    // or a room that has moved since, there is no telling what it would come to.
+    function orderFor(room, unitCost, budget, exact = true) {
         if (!(room > 0) || !(unitCost >= 0) || !(budget > 0)) return null
-        if (room * unitCost <= budget) return { button: 'Max', count: room }
+        if (exact && room * unitCost <= budget) return { button: 'Max', count: room }
         const count = [100, 10, 1].find(n => n <= room && n * unitCost <= budget)
         return count ? { button: String(count), count } : null
     }
 
-    return { signalFor, orderFor, overheadOf }
+    //* capacityOf
+    // how much of a good its warehouse holds: as many as there ever were of its building,
+    // plus what the offices and the building's level add
+    const OFFICE_ROOM = [0, 25, 75, 150, 250]
+    const PALACE = 5
+
+    function capacityOf({ highest, level }: Record<string, any>, office) {
+        if (!(highest > 0)) return 0
+        const room = OFFICE_ROOM[Math.min(office, OFFICE_ROOM.length - 1)]
+        return Math.ceil(highest * (office >= PALACE ? 1.5 : 1) + room + level * 10)
+    }
+
+    return { signalFor, orderFor, overheadOf, capacityOf }
 })()
 window.Alakazam.strategy.market = api

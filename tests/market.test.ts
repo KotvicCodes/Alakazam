@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const { boot } = require('./harness')
 
-const { signalFor, orderFor, overheadOf } = boot({}).A.strategy.market
+const { signalFor, orderFor, overheadOf, capacityOf } = boot({}).A.strategy.market
 
 const [STABLE, SLOW_RISE, SLOW_FALL, FAST_RISE, FAST_FALL, CHAOTIC] = [0, 1, 2, 3, 4, 5]
 
@@ -32,7 +32,14 @@ test('an order fills the warehouse when it can and never exceeds the budget', ()
     assert.equal(orderFor(250, 1, 99).button, '10')
     assert.equal(orderFor(5, 1, 4).button, '1')
     assert.equal(orderFor(250, 1, 0.5), null)
+    assert.equal(orderFor(250, 1, 1000, false).button, '100', 'no Max on old figures')
     assert.equal(orderFor(0, 1, 1000), null, 'no room')
     assert.equal(orderFor(250, NaN, 1000), null, 'no price')
     assert.equal(orderFor(250, 1, NaN), null, 'no bank')
+})
+
+test('a warehouse of a building that was never owned holds nothing', () => {
+    assert.equal(capacityOf({ highest: 0, level: 3 }, 4), 0)
+    assert.equal(capacityOf({ highest: 101, level: 2 }, 1), 146)
+    assert.equal(capacityOf({ highest: 101, level: 0 }, 5), 402)
 })
