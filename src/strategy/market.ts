@@ -67,6 +67,30 @@ export const api = (function () {
         return Math.ceil(highest * (office >= PALACE ? 1.5 : 1) + room + level * 10)
     }
 
-    return { signalFor, orderFor, overheadOf, capacityOf }
+    //! Offices & Brokers
+
+    // cursors given up for the next office, and the cursor level it asks for
+    const OFFICES = [
+        [100, 2],
+        [200, 4],
+        [350, 8],
+        [500, 10],
+        [700, 12]
+    ]
+
+    //* officeDue
+    // whether the cursors are enough for the next office
+    function officeDue({ amount, level }: Record<string, any>, office) {
+        const next = OFFICES[office]
+        return !!next && amount >= next[0] && level >= next[1]
+    }
+
+    //* brokersAllowed
+    // how many brokers the grandmas of this run, and their level, make room for
+    function brokersAllowed({ highest, level }: Record<string, any>) {
+        return Math.ceil(highest / 10 + level)
+    }
+
+    return { signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed }
 })()
 window.Alakazam.strategy.market = api
