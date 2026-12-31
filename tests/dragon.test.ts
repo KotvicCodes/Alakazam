@@ -177,6 +177,18 @@ test('keeping Breath of Milk is worth as much as taking it up', () => {
     assert.ok(Math.abs(keeping - taking / (1 + taking)) < 1e-9, `${keeping} against ${taking}`)
 })
 
+test('the two auras that change golden cookies get in each other’s way', () => {
+    const S = boot({}).A.strategy.dragon
+    const reaper = { aura: 10, kind: 'harvestRoll', gain: 100, score: 1.1, mult: 1.1 }
+    const flight = { aura: 11, kind: 'flightRoll', gain: 100, score: 1.1, mult: 1.1 }
+    const other = { aura: 7, kind: 'goldenRate', gain: 100, score: 1.1, mult: 1.1 }
+    assert.equal(S.pairGain(reaper, other), 200)
+    const both = S.pairGain(reaper, flight)
+    assert.ok(both > 140 && both < 150, `both were worth ${both}`)
+    assert.equal(S.pairGain(reaper, null), 100)
+    assert.equal(S.pairGain(null, null), 0)
+})
+
 test('Elder Battalion counts non-grandma building units and un-boosts an active aura', () => {
     const S = boot({}).A.strategy.dragon
     // 5,000 non-grandma buildings (+5,000%) on a 5% unboosted grandma share adds 2.5x cps

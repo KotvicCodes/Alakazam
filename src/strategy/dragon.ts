@@ -33,10 +33,13 @@ export const api = (function () {
         return clamped / (1 + activeBoost * (1 - clamped))
     }
 
-    // How often a golden cookie rolls Dragon Harvest or Dragonflight once the aura
-    // that offers it is equipped. The aura puts the outcome in the pool rather than
-    // forcing it, and the pool works out at about a fifth.
-    const ROLL_CHANCE = 0.1925
+    // How often a golden cookie turns out a Dragon Harvest or a Dragonflight. The aura
+    // only puts its outcome in the pool, 19% of the time, and the cookie then picks one
+    // of everything in there. With both auras worn they share the same roll and compete
+    // with each other as well. tests/browser/dragon.spec.ts draws both from the game.
+    const ROLL_CHANCE = 0.071
+    const ROLL_CHANCE_BOTH = 0.052
+    const ROLLS = ['harvestRoll', 'flightRoll']
 
     // How long a Dragonflight lasts. Its multiplier, like Dragon Harvest's, is the
     // aura's own `amount` in data/dragon.js rather than a second copy here.
@@ -230,6 +233,7 @@ export const api = (function () {
                 return {
                     aura: aura.id,
                     name: aura.name,
+                    kind: aura.kind,
                     gain,
                     score: 1 + gain / income,
                     mult: base > 0 ? 1 + gain / base : 1 + gain / income,
@@ -243,15 +247,13 @@ export const api = (function () {
     // the best aura, and the best of the rest for the second slot once a fully
     // trained dragon has one. The game refuses to put the same aura in both, and
     // taking the two best separately is the same answer as scoring every pair unless
-    // two auras overlap, which only Reality Bending does: its tenth of the primary
-    // aura stacks additively on a multiplier the first slot is already providing.
+    // two auras overlap: see pairGain.
     function chooseAuras(state) {
         const table = scoreAuras(state)
         const best = table[0] || null
         const second =
             state.slot2 && best
-                ? table.slice(1).sort((a, b) => secondSlotGain(b, best) - secondSlotGain(a, best))[0] ||
-                  null
+                ? table.slice(1).sort((a, b) => pairGain(best, b) - pairGain(best, a))[0] || null
                 : null
 
         return {
@@ -262,22 +264,25 @@ export const api = (function () {
         }
     }
 
-    function secondSlotGain(row, best) {
-        if (!row) return 0
-        if (!best) return row.gain
-        const bestMult = best.mult || best.score
-        const rowMult = row.mult || row.score
-        if (row.aura === 18 && bestMult > 1) {
-            return Math.max(0, row.gain - 0.1 * best.gain * (1 - 1 / bestMult))
+    //* pairGain
+    // What two auras are worth together, which is less than their sum when they overlap.
+    // Reality Bending lends out a tenth of an aura that the other slot is already
+    // providing in full, and it stacks additively on that multiplier. The two auras
+    // that change what a golden cookie turns into get in each other's way.
+    function pairGain(first, second) {
+        if (!first || !second) return (first || second)?.gain || 0
+        const sum = first.gain + second.gain
+        if (ROLLS.includes(first.kind) && ROLLS.includes(second.kind)) {
+            return sum * (ROLL_CHANCE_BOTH / ROLL_CHANCE)
         }
-        if (best.aura === 18 && rowMult > 1) {
-            return Math.max(0, row.gain - 0.1 * row.gain * (1 - 1 / rowMult))
-        }
-        return row.gain
+        const lent = first.aura === REALITY_BENDING ? second : first
+        const bending = first.aura === REALITY_BENDING || second.aura === REALITY_BENDING
+        const mult = lent.mult || lent.score
+        return bending && mult > 1 ? sum - 0.1 * lent.gain * (1 - 1 / mult) : sum
     }
 
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     window.Alakazam.strategy = window.Alakazam.strategy || ({} as typeof window.Alakazam.strategy)
-    return { scoreAuras, chooseAuras, AURAS }
+    return { scoreAuras, chooseAuras, pairGain, AURAS }
 })()
 window.Alakazam.strategy.dragon = api
