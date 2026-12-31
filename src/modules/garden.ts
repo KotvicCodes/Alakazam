@@ -259,7 +259,10 @@ export const api = (function () {
     // planted for it. A full plot of seeds may cost at most this share of the bank. The
     // fewest parents that work are always allowed: the game refuses what cannot be paid.
     const SEED_SHARE = 0.5
-    let planned = { signature: '', plan: null }
+    // A layout is kept until the ground, the recipe or the money for it changes: one worked
+    // out anew each time would keep moving parents that take hours to grow.
+    const RICHER = 2
+    let planned = { signature: '', affordable: [], plan: null }
 
     function layoutFor(s, goal) {
         if (!goal?.recipe?.parents.length || goal.spores) return null
@@ -279,22 +282,39 @@ export const api = (function () {
                         x: tile.x,
                         y: tile.y,
                         plant: tile.plant.key,
-                        dear: plants.VALUABLE.indexOf(tile.plant.key) !== -1
+                        dear: plants.VALUABLE.indexOf(tile.plant.key) !== -1,
+                        ticks: plants.growingTicks(tile.plant.key)
                     }))
             )
             .sort((a, b) => a.y - b.y || a.x - b.x)
-        // working it out takes a few milliseconds, and little changes between ticks
         const affordable = parents.map(key => Math.min(tiles.length, Math.floor(budget / prices[key])))
-        const signature = JSON.stringify([tiles, parents, affordable])
+        const signature = JSON.stringify([tiles.map(({ x, y }) => [x, y]), parents])
         const bill = tiles.reduce((sum, { x, y, plant }) => {
             const key = planned.plan?.roles[`${x},${y}`]
             return key && key !== plant ? sum + prices[key] : sum
         }, 0)
-        if (signature !== planned.signature || bill > budget) {
+        const richer = affordable.some((n, i) => n > 0 && n >= planned.affordable[i] * RICHER)
+        if (signature !== planned.signature || bill > budget || richer) {
             const plan = window.Alakazam.strategy.garden.layout({ tiles, parents, prices, budget })
-            planned = { signature, plan }
+            planned = { signature, affordable, plan }
         }
         return planned.plan
+    }
+
+    //* dueTiles
+    // the empty tiles whose parent should be planted now, going by the ages in the save
+    function dueTiles(s, goal, roles) {
+        const { parents } = goal.recipe
+        const growing = {}
+        for (const { x, y, plant, age } of s.occupied) {
+            const at = `${x},${y}`
+            if (plant && roles[at] === plant.key) growing[at] = plants.growingTicks(plant.key, age)
+        }
+        const byTile = new Map<string, any>(s.empty.map(tile => [`${tile.x},${tile.y}`, tile]))
+        const missing = [...byTile.keys()].filter(at => roles[at])
+        const ticks = Object.fromEntries(parents.map(key => [key, plants.growingTicks(key)]))
+        const due = window.Alakazam.strategy.garden.due({ roles, parents, missing, growing, ticks })
+        return due.map(at => byTile.get(at))
     }
 
     //* replaceable
@@ -657,9 +677,8 @@ export const api = (function () {
             if (uproot(tile)) lastActionAt = Date.now()
         }
         if (seedsInflated()) return
-        for (const tile of s.empty) {
-            const key = plan.roles[`${tile.x},${tile.y}`]
-            if (key && plantAt(key, tile)) lastActionAt = Date.now()
+        for (const tile of dueTiles(s, goal, plan.roles)) {
+            if (plantAt(plan.roles[`${tile.x},${tile.y}`], tile)) lastActionAt = Date.now()
         }
     }
 

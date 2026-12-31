@@ -500,6 +500,11 @@ function fullPlotBoot({
     return {
         ...h,
         planted,
+        grow: async by => {
+            for (const tile of currentPlot.flat()) if (tile[0] > 0) tile[1] += by
+            localStorage.setItem('CookieClickerGame', makeSave())
+            await h.A.registry.get('saveWatch').tick()
+        },
         tick: async () => {
             await h.A.registry.get('garden').tick()
             await h.A.registry.get('saveWatch').tick()
@@ -547,6 +552,10 @@ test('tick fills the layout around what is there, then leaves it alone, and keep
     nonAdjacent[5][5] = [2, 10]
     const split = fullPlotBoot({ level: 9, unlocked: [0, 1], plot: nonAdjacent })
     await split.A.store.ready('t')
+    await split.tick()
+    // the wheat takes longer, and the rest of the thumbcorn goes in once it is under way
+    await split.grow(10)
+    split.advance()
     await split.tick()
     const grown = split.planted
         .map(p => ({ ...p, key: p.key }))
@@ -789,7 +798,7 @@ test('more than half of the bank only goes into the cheapest start there is', as
     const all = Array.from({ length: 34 }, (_, i) => i).filter(i => i !== 20 && i !== 21)
     // the queenbeet these two are for takes a cheap chocoroot next to the bakeberry, or a
     // very dear bakeberry next to the chocoroot
-    plot[5][5] = [9, 10]
+    plot[5][5] = [9, 45]
     plot[2][2] = [10, 10]
     const h = fullPlotBoot({ level: 9, unlocked: all, plot, bank: 1.7e6 })
     await h.A.store.ready('t')
@@ -838,4 +847,49 @@ test('a target that has sprouted is left to ripen while the hunt goes on', () =>
         'duketater',
         'and it is tried again if it died'
     )
+})
+
+test('a quick parent waits until it would ripen together with the slow one', () => {
+    const { due } = boot({}).A.strategy.garden
+    const ticks = { cronerice: 73, thumbcorn: 3 }
+    const parents = ['cronerice', 'thumbcorn']
+    const roles = { '0,0': 'cronerice', '1,0': null, '2,0': 'thumbcorn' }
+    const plant = (missing, growing, more = {}) => [
+        ...due({ roles, parents, missing, growing, ticks, ...more })
+    ]
+    assert.deepEqual(plant(['0,0', '2,0'], {}), ['0,0'], 'only the slow one goes in at first')
+    assert.deepEqual(plant(['2,0'], { '0,0': 40 }), [])
+    assert.deepEqual(plant(['2,0'], { '0,0': 3 }), ['2,0'])
+    assert.deepEqual(plant(['2,0'], { '0,0': 0 }), ['2,0'], 'and again whenever it died')
+
+    // a tile that needs two of the slow one waits for the second of them
+    const two = {
+        roles: { '0,0': 'cronerice', '0,1': 'cronerice', '1,0': null, '2,0': 'thumbcorn' },
+        parents: ['cronerice', 'cronerice', 'thumbcorn']
+    }
+    assert.deepEqual(plant(['2,0'], { '0,0': 0, '0,1': 40 }, two), [])
+    assert.deepEqual(plant(['2,0'], { '0,0': 0, '0,1': 1 }, two), ['2,0'])
+
+    const same = { roles: { '0,0': 'thumbcorn', '1,0': null, '2,0': 'thumbcorn' } }
+    assert.deepEqual(
+        plant(['0,0', '2,0'], {}, { ...same, parents: ['thumbcorn', 'thumbcorn'] }),
+        ['0,0', '2,0'],
+        'two of a kind have nothing to wait for'
+    )
+})
+
+test('the ages in the save decide when the quick parent goes in', async () => {
+    const kinds = async (cronerice?: number) => {
+        const plot = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => [0, 0]))
+        if (cronerice) plot[2][2] = [3, cronerice]
+        // a level 1 farm has room for one of each
+        const h = fullPlotBoot({ level: 1, unlocked: [0, 1, 2], plot })
+        await h.A.store.ready('t')
+        assert.equal(h.A.garden.nextGoal(h.A.garden.state()).plant.key, 'gildmillet')
+        await h.tick()
+        return [...new Set(h.planted.map(p => String(p.key)))]
+    }
+    assert.deepEqual(await kinds(), ['cronerice'])
+    assert.deepEqual(await kinds(20), [])
+    assert.deepEqual(await kinds(54), ['thumbcorn'])
 })

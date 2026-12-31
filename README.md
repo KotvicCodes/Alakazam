@@ -279,10 +279,10 @@ chains pay out of the bank link by link.
 - **Garden** — reads the plot and seed log from the save, hunts the next reachable
   mutation and harvests anything that unlocks a seed or pays out. It grows plants on
   fertilizer and switches to wood chips, which triple mutation chances, once
-  something can mutate. The parents go where as many
-  empty tiles as possible can mutate, for at most half of the bank, and whatever
-  grows in the way is uprooted. Crops that pay cookies
-  are capped by the bank, so ripe ones wait for a bank that covers them, or for
+  something can mutate. The parents go where as many empty tiles as possible can
+  mutate, for at most half of the bank, and whatever grows in the way is uprooted.
+  The slow parent goes in first and the quick one once both would ripen together.
+  Crops that pay cookies are capped by the bank, so ripe ones wait for a bank that covers them, or for
   their last tick. Brown mold and crumbspore, which half the log grows from, come
   out of meddleweed: once only slow mutations are left it waits for a wild one on
   fertilizer, fills the plot with them and uproots each on its last tick. No seed is
