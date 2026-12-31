@@ -282,7 +282,8 @@ chains pay out of the bank link by link.
   are capped by the bank, so ripe ones wait for a bank that covers them, or for
   their last tick. Brown mold and crumbspore, which half the log grows from, come
   out of meddleweed: once only slow mutations are left it waits for a wild one on
-  fertilizer, fills the plot with them and uproots each on its last tick.
+  fertilizer, fills the plot with them and uproots each on its last tick. No seed is
+  bought while a buff makes it dearer.
   Once every seed is unlocked it fills the full plot for its achievement and then
   sacrifices the garden, once, for ten sugar lumps and cheaper seeds. A log finished
   a second time is kept, and the plot grows wheat on clay.

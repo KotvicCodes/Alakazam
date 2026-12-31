@@ -242,3 +242,26 @@ test('the spores are grown out of meddleweed, starting without its seed', async 
     expect(result.soils).toContain('fertilizer')
     expect(result.ticks).toBeLessThan(300)
 })
+
+test('no seed is bought for the hunt while a buff makes it dearer', async ({
+    game
+}: Record<string, any>) => {
+    await hunt(game, ['bakerWheat', 'thumbcorn'])
+    const planted = () =>
+        game.evaluate(() => Game.Objects.Farm.minigame.plot.flat().filter(tile => tile[0] > 0).length)
+    await game.evaluate(async () => {
+        Game.gainBuff('frenzy', 3600, 7)
+        await Alakazam.registry.get('buffs').tick()
+    })
+    await tick(game)
+    expect(await planted()).toBe(0)
+    await game.evaluate(async () => {
+        Game.killBuffs()
+        Game.updateBuffs()
+        await Alakazam.registry.get('buffs').tick()
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await tick(game)
+    expect(await planted()).toBe(2)
+})

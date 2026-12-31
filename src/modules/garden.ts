@@ -554,6 +554,7 @@ export const api = (function () {
 
         // then fill empty ground with whatever the current goal still lacks,
         // always keeping an empty nursery tile for the mutation to appear in
+        if (seedsInflated()) return
         for (const step of planPlanting(s, goal)) {
             if (plantAt(step.key, step.tile)) lastActionAt = Date.now()
         }
