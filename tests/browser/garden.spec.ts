@@ -297,7 +297,7 @@ test('the ground is planted for the most mutations and kept clear for them', asy
         const free = garden.plot.flatMap((row, y) => row.flatMap((tile, x) => (tile[0] ? [] : [[x, y]])))
         const [a, b] = [free[0], free[free.length - 1]]
         garden.plot[a[1]][a[0]] = [garden.plants.bakerWheat.id + 1, 1]
-        garden.plot[b[1]][b[0]] = [garden.plants.cronerice.id + 1, 1]
+        garden.plot[b[1]][b[0]] = [garden.plants.bakeberry.id + 1, 1]
         garden.buildPlot()
         const now = Date.now
         Date.now = () => now() + 60000
@@ -309,5 +309,5 @@ test('the ground is planted for the most mutations and kept clear for them', asy
         spots => spots.map(([x, y]) => Game.Objects.Farm.minigame.plot[y][x][0]),
         spots
     )
-    expect(left).toEqual([0, 3])
+    expect(left).toEqual([0, 9])
 })

@@ -737,3 +737,28 @@ test('a layout stays within the budget for its seeds', () => {
         assert.ok(bill <= budget && spots > 0, `${bill} of ${budget} for ${spots} tiles`)
     }
 })
+
+test('a target that has sprouted is left to ripen while the hunt goes on', () => {
+    const { A } = boot({})
+    const P = A.data.plants
+    const tiles = [0, 1, 2].flatMap(y => [0, 1, 2].map(x => ({ x, y })))
+    const goal = (unlocked, growing) =>
+        A.garden.nextGoal({
+            unlocked,
+            plotTiles: 9,
+            occupied: growing.map((key, i) => ({ ...tiles[i], plant: P.byKey(key) })),
+            empty: tiles.slice(growing.length)
+        })
+    const all = P.PLANTS.map(p => p.key)
+    const without = (...keys) => all.filter(key => !keys.includes(key))
+
+    assert.equal(goal(without('chocoroot', 'thumbcorn'), []).plant.key, 'chocoroot')
+    assert.equal(goal(without('chocoroot', 'thumbcorn'), ['chocoroot']).plant.key, 'thumbcorn')
+    // no more seeds for the last one, which would be bought until it is ripe
+    assert.equal(goal(without('duketater'), ['duketater']), null)
+    assert.equal(
+        goal(without('duketater'), []).plant.key,
+        'duketater',
+        'and it is tried again if it died'
+    )
+})

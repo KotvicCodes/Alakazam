@@ -87,11 +87,15 @@ export const api = (function () {
     // the cheapest not-yet-unlocked plant we could actually attempt: every parent
     // its recipe needs is already in the seed log. picking the highest chance
     // among those keeps the wait down.
+    //
+    // One that has already sprouted only has to ripen, which can take a thousand ticks.
+    // More parents would do nothing for it, so the ground goes to the next one.
     function nextGoal(s) {
         let best = null
+        const sprouted = (s.occupied || []).map(tile => tile.plant?.key)
         const slots = s.plotTiles ?? SIZE * SIZE
         for (const plant of plants.PLANTS) {
-            if (s.unlocked.indexOf(plant.key) !== -1) continue
+            if (s.unlocked.indexOf(plant.key) !== -1 || sprouted.indexOf(plant.key) !== -1) continue
             for (const recipe of plants.recipesFor(plant.key)) {
                 if (!plants.reachable(recipe, s.unlocked, slots)) continue
                 const candidate = { plant, recipe }
@@ -498,9 +502,9 @@ export const api = (function () {
         return buffs.active().some(b => !b.effect || b.effect.production)
     }
 
-    function fillPlot(s, crop = FARM_CROP) {
+    function fillPlot(tiles, crop = FARM_CROP) {
         if (seedsInflated()) return false
-        return s.empty.filter(tile => plantAt(crop, tile)).length > 0
+        return tiles.filter(tile => plantAt(crop, tile)).length > 0
     }
 
     function finished(s) {
@@ -510,8 +514,8 @@ export const api = (function () {
             tile => tile.plant?.key === FARM_CROP && isDying(tile) && harvest(tile, 'is about to die')
         )
         if (taken.length > 0) return true
-        if (edenLeft()) return fillPlot(s)
-        return s.sacrificed ? fillPlot(s) : sacrifice()
+        if (edenLeft()) return fillPlot(s.empty)
+        return s.sacrificed ? fillPlot(s.empty) : sacrifice()
     }
 
     function finishedGoal(s) {
@@ -520,8 +524,8 @@ export const api = (function () {
     }
 
     //* huntingGoal
-    function huntingGoal(goal) {
-        if (!goal) return 'none reachable'
+    function huntingGoal(goal, growing) {
+        if (!goal) return growing ? 'ripening what has sprouted' : 'none reachable'
         if (!goal.spores) return `${goal.plant.name} (${goal.recipe.chance}% per tick)`
         if (goal.spores.growing) return 'ripening spores'
         return goal.spores.wild ? 'waiting for a wild meddleweed' : `${goal.plant.name} from meddleweed`
@@ -540,7 +544,12 @@ export const api = (function () {
             soil: s.soil,
             occupied: s.occupied.length,
             empty: s.empty.length,
-            goal: s.complete ? finishedGoal(s) : huntingGoal(goal)
+            goal: s.complete
+                ? finishedGoal(s)
+                : huntingGoal(
+                      goal,
+                      s.occupied.some(t => t.plant && s.unlocked.indexOf(t.plant.key) === -1)
+                  )
         }
 
         if (s.frozen) return
@@ -577,7 +586,14 @@ export const api = (function () {
 
         if (goal?.spores) {
             const { wild, growing } = goal.spores
-            if (!wild && !growing && fillPlot(s, plants.SPORES.from)) lastActionAt = Date.now()
+            // a grown weed takes over whatever stands right next to it
+            const wanted = s.occupied.filter(
+                t => t.plant && t.plant.key !== plants.SPORES.from && !replaceable(t, s, goal)
+            )
+            const safe = s.empty.filter(
+                a => !wanted.some(b => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1)
+            )
+            if (!wild && !growing && fillPlot(safe, plants.SPORES.from)) lastActionAt = Date.now()
             return
         }
 

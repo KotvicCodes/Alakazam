@@ -20,6 +20,7 @@ export const api = (function () {
     // and slow to grow is worth several, so it only goes if it is badly in the way.
     const KEEP = 0.3
     const KEEP_DEAR = 4
+
     function generator(seed) {
         return () => {
             seed = (seed + 0x6d2b79f5) | 0
@@ -31,9 +32,10 @@ export const api = (function () {
 
     //* layout
     // `tiles` are the ones that can be used, each with the plant key standing on it or
-    // null, and whether that is a `dear` one. `parents` is the recipe, `prices` what a seed of each costs, and `budget`
-    // what all the seeds still to be planted may cost together. Returns the plant each
-    // tile should hold, by "x,y", and how many tiles are left that can mutate.
+    // null, and whether that is a `dear` one. `parents` is the recipe, `prices` what a
+    // seed of each costs, and `budget` what all the seeds still to be planted may cost
+    // together. Returns the plant each tile should hold, by "x,y", and how many tiles
+    // are left that can mutate.
     function layout({ tiles, parents, prices, budget }: Record<string, any>) {
         const kinds = [...new Set<string>(parents)]
         const need = kinds.map(kind => parents.filter(p => p === kind).length)
