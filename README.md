@@ -280,7 +280,9 @@ chains pay out of the bank link by link.
   mutation, harvests anything that unlocks a seed or pays out, and switches to
   wood chips to triple mutation chances while hunting. Crops that pay cookies
   are capped by the bank, so ripe ones wait for a bank that covers them, or for
-  their last tick.
+  their last tick. Brown mold and crumbspore, which half the log grows from, come
+  out of meddleweed: once only slow mutations are left it waits for a wild one on
+  fertilizer, fills the plot with them and uproots each on its last tick.
   Once every seed is unlocked it fills the full plot for its achievement and then
   sacrifices the garden, once, for ten sugar lumps and cheaper seeds. A log finished
   a second time is kept, and the plot grows wheat on clay.

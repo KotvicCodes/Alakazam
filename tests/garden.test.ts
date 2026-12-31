@@ -628,3 +628,57 @@ test('the goal follows a finished seed log', async () => {
     assert.equal(await goal({ level: 5 }), 'sacrificing the garden')
     assert.equal(await goal({ level: 5, sacrificed: 1 }), 'growing wheat')
 })
+
+test('every seed can be reached from the first one', () => {
+    const P = boot({}).A.data.plants
+    const log = ['bakerWheat', 'meddleweed', ...P.SPORES.keys]
+    for (let before = 0; before !== log.length;) {
+        before = log.length
+        for (const plant of P.PLANTS) {
+            if (log.includes(plant.key)) continue
+            if (P.recipesFor(plant.key).some(r => P.reachable(r, log, 36))) log.push(plant.key)
+        }
+    }
+    const lost = P.PLANTS.filter(p => !log.includes(p.key)).map(p => p.key)
+    assert.equal(lost.join(), '')
+})
+
+test('the hunt turns to meddleweed once only slow mutations are left', () => {
+    const { A } = boot({})
+    const P = A.data.plants
+    const tiles = [0, 1, 2].flatMap(y => [0, 1, 2].map(x => ({ x, y })))
+    const early = ['bakerWheat', 'thumbcorn', 'cronerice', 'gildmillet', 'clover']
+    const goal = (unlocked, growing = []) =>
+        A.garden.nextGoal({
+            unlocked,
+            plotTiles: 9,
+            occupied: growing.map((key, i) => ({ ...tiles[i], plant: P.byKey(key) })),
+            empty: tiles.slice(growing.length)
+        })
+
+    assert.equal(goal(early).plant.key, 'shimmerlily', 'a quick mutation goes first')
+    const slow = [...early, 'shimmerlily', 'elderwort']
+    assert.deepEqual({ ...goal(slow).spores }, { wild: true, growing: false })
+    assert.deepEqual({ ...goal([...slow, 'meddleweed']).spores }, { wild: false, growing: false })
+    assert.equal(goal([...slow, 'meddleweed'], ['brownMold']).spores.growing, false)
+    assert.equal(goal([...slow, 'meddleweed'], ['brownMold', 'crumbspore']).spores.growing, true)
+    // the last one missing is all there is to wait for
+    assert.equal(goal([...slow, 'meddleweed', 'brownMold'], ['crumbspore']).spores?.growing, undefined)
+    assert.equal(goal([...slow, ...P.SPORES.keys]).spores, undefined, 'and then the hunt goes on')
+})
+
+test('a meddleweed is left to grow old while its spores are missing', async () => {
+    const h = await gardenBoot({ id: 13, age: 60, unlocked: [0, 13] })
+    const goal = { plant: {}, recipe: { parents: [] }, spores: { wild: false, growing: false } }
+    const s = h.A.garden.state()
+    const weed = s.occupied[0]
+    assert.equal(h.A.garden.worthHarvesting(weed, s, goal), null)
+    h.icon.style.opacity = '0.5'
+    assert.equal(h.A.garden.worthHarvesting(weed, s, goal), 'may leave a spore')
+    h.icon.style.opacity = '1'
+    const ripening = { ...goal, spores: { wild: false, growing: true } }
+    assert.equal(h.A.garden.worthHarvesting(weed, s, ripening), 'is a weed')
+    // a weed never seen before is wanted for its own seed
+    const fresh = { ...s, unlocked: ['bakerWheat'] }
+    assert.equal(h.A.garden.worthHarvesting(weed, fresh, goal), 'unlocks its seed')
+})
