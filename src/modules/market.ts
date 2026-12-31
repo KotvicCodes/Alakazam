@@ -17,7 +17,8 @@ export const api = (function () {
 
     const { simulateClick, hoverOn, hoverOff } = window.Alakazam.safety.input('market')
     const { save, store, registry } = window.Alakazam
-    const { signalFor, orderFor, overheadOf, capacityOf } = window.Alakazam.strategy.market
+    const { signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } =
+        window.Alakazam.strategy.market
 
     const INTERVAL_MS = 15000
 
@@ -50,6 +51,8 @@ export const api = (function () {
 
     const MODES = ['stable', 'slow rise', 'slow fall', 'fast rise', 'fast fall', 'chaotic']
 
+    const CURSOR = 0
+    const GRANDMA = 1
     const BANK = 5
     // the goods follow the buildings from the farm upwards
     const FIRST_BUILDING = 2
@@ -64,18 +67,8 @@ export const api = (function () {
     const BUDGET_SHARE = 0.5
     const { firstNumberIn } = window.Alakazam.parse
 
-    //* drawn
-    // The game writes prices, holdings and room to the page only while it draws the
-    // market: with its panel open and unmuted, and no menu over it. Otherwise the page
-    // still says whatever it said then, which may be nothing owned and a full warehouse.
-    function drawn() {
-        const row = document.getElementById('row' + BANK)
-        return (
-            !!row?.classList.contains('onMinigame') &&
-            !row.classList.contains('muted') &&
-            !document.getElementById('game')?.classList.contains('onMenu')
-        )
-    }
+    // off the page while it is up to date, and otherwise off the save
+    const drawn = () => window.Alakazam.live.minigameDrawn(BANK)
 
     function number(id) {
         const node = document.getElementById(id)
@@ -126,23 +119,58 @@ export const api = (function () {
         }
     }
 
+    function usable(id) {
+        const button = document.getElementById(id)
+        const off =
+            !button ||
+            button.style.display === 'none' ||
+            button.classList.contains('bankButtonOff') ||
+            button.classList.contains('disabled')
+        return off ? null : button
+    }
+
     //! Offices & Brokers
+
+    //* onOffer
+    // A button the game would answer to. Its marks say so while the market is drawn. While
+    // it is not, `due` says so from the save, and the game checks again on the click. What
+    // came of a click is only known once there is a later save.
+    const pressedAt = {}
+
+    function onOffer(id, due) {
+        if (drawn()) return usable(id)
+        const market = save.minigame('market')
+        if (!market || !((save.stats().savedAt || 0) > (pressedAt[id] || 0))) return null
+        return due(market) ? document.getElementById(id) : null
+    }
+
+    function press(button) {
+        simulateClick(button)
+        pressedAt[button.id] = Date.now()
+    }
+
+    function nextOffice() {
+        return onOffer('bankOfficeUpgrade', ({ officeLevel }) => {
+            const cursors = save.building(CURSOR)
+            return !!cursors && officeDue(cursors, officeLevel)
+        })
+    }
+
+    function nextBroker() {
+        return onOffer('bankBrokersBuy', ({ brokers }) => {
+            const grandmas = save.building(GRANDMA)
+            return !!grandmas && brokers < brokersAllowed(grandmas)
+        })
+    }
 
     //* upgradeOffice
     // cursor levels 2, 4, 8, 10 and 12 unlock the five office tiers, which expand
     // warehouse capacity, reveal the three loan slots, and award Pyramid scheme at
     // the Palace of Greed
     function upgradeOffice(lease) {
-        const button = document.getElementById('bankOfficeUpgrade')
-        if (
-            !button ||
-            button.style.display === 'none' ||
-            button.classList.contains('bankButtonOff') ||
-            button.classList.contains('disabled') ||
-            (lease && !lease.valid())
-        )
-            return false
-        simulateClick(button)
+        const button = nextOffice()
+        if (!button || (lease && !lease.valid())) return false
+        press(button)
         console.log('Alakazam: upgraded stock market office')
         return true
     }
@@ -172,15 +200,8 @@ export const api = (function () {
     // each broker takes 5% off trading overhead multiplicatively and costs 20
     // minutes of highest raw CpS
     async function hireBroker(lease) {
-        const button = document.getElementById('bankBrokersBuy')
-        if (
-            !button ||
-            button.style.display === 'none' ||
-            button.classList.contains('bankButtonOff') ||
-            button.classList.contains('disabled') ||
-            (lease && !lease.valid())
-        )
-            return false
+        const button = nextBroker()
+        if (!button || (lease && !lease.valid())) return false
         const scalars = save.get().scalars
         const rawCps = scalars?.trusted ? scalars.cookiesPsRawHighest : NaN
         const globals = window.Alakazam.live.readGlobals()
@@ -200,14 +221,8 @@ export const api = (function () {
         )
             return false
         const cost = Number.isFinite(tooltipCost) ? Math.max(baseCost, tooltipCost) : baseCost
-        if (
-            button.style.display === 'none' ||
-            button.classList.contains('bankButtonOff') ||
-            button.classList.contains('disabled') ||
-            cost > window.Alakazam.live.readGlobals().cookies * 0.1
-        )
-            return false
-        simulateClick(button)
+        if (!nextBroker() || cost > window.Alakazam.live.readGlobals().cookies * 0.1) return false
+        press(button)
         console.log('Alakazam: hired stock market broker')
         return true
     }
@@ -219,16 +234,6 @@ export const api = (function () {
     function spendable() {
         const { live, goldenSwitch } = window.Alakazam
         return live.readGlobals().cookies - goldenSwitch.holding()
-    }
-
-    function usable(id) {
-        const button = document.getElementById(id)
-        const off =
-            !button ||
-            button.style.display === 'none' ||
-            button.classList.contains('bankButtonOff') ||
-            button.classList.contains('disabled')
-        return off ? null : button
     }
 
     //* figures
