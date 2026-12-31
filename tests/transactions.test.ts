@@ -613,6 +613,23 @@ test('while the market is not drawn the save is traded on, once per save', async
     assert.equal(h.game.state.log.length, 4)
 })
 
+test('an order that was not seen going through is not placed again on an older save', async () => {
+    const good = { val: 5, mode: 3, capacity: 900, refused: true }
+    const h = marketBoot([good], { amounts: { 2: 400 } })
+    const panel = h.game.doc.getElementById('row5').classList
+    // the panel closes between the click and the redraw
+    h.game.doc
+        .getElementById('bankGood-0_Max')
+        .addEventListener('click', () => panel.remove('onMinigame'))
+    await marketTick(h)
+    assert.deepEqual(h.game.state.log, ['attempt buy 0'])
+    await marketTick(h)
+    assert.equal(h.game.state.log.length, 1, 'the save is older than the order')
+    h.A.save.stats = () => ({ savedAt: h.now() })
+    await marketTick(h)
+    assert.equal(h.game.state.log.length, 2)
+})
+
 test('no stock is bought while a golden cookie may have started a chain', async () => {
     const h = marketBoot([
         { val: 5, mode: 4, stock: 4, capacity: 10, delay: 100 },

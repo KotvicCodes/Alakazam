@@ -55,6 +55,8 @@ export const api = (function () {
     const FIRST_BUILDING = 2
 
     let lastTradeAt = 0
+    // when an order was last placed, whether or not it was seen going through
+    let lastOrderAt = 0
     // how many orders may come to nothing before the pass is given up
     const MAX_REFUSALS = 3
     // Stock is money that buys no buildings and pays nothing out to golden cookies, so
@@ -268,7 +270,7 @@ export const api = (function () {
     // While the market is not drawn an order cannot be seen going through. It counts as
     // done, and nothing more is traded until a later save shows what came of it.
     async function trade(s, lease) {
-        if (!s.drawn && !((save.stats().savedAt || 0) > lastTradeAt)) return false
+        if (!s.drawn && !((save.stats().savedAt || 0) > lastOrderAt)) return false
         const sells = s.goods
             .filter(g => /sell/.test(g.signal))
             .sort((a, b) => (a.signal === 'strong sell' ? 0 : 1) - (b.signal === 'strong sell' ? 0 : 1))
@@ -292,6 +294,7 @@ export const api = (function () {
             // reread holdings, capacity and funds after every preceding wait
             const executable = candidate(good, selling, s, budget)
             if (!executable) continue
+            lastOrderAt = Date.now()
             simulateClick(executable.button)
             if (!s.drawn) {
                 traded = true
