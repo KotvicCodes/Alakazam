@@ -140,11 +140,73 @@ test('an untrained aura is never offered, and the two slots never match', () => 
     assert.equal(grown.primary, 15)
 })
 
-test('an assumption is flagged as one', () => {
+// `kittens` of the cheapest kittens and `won` achievements that give milk
+function milk(kittens, won, more: Record<string, any> = {}) {
+    const { KITTENS, SHADOW } = boot({}).A.data.milestones
+    const upgrades = Array.from({ length: 900 }, () => ({ bought: false }))
+    for (const id of Object.keys(KITTENS).slice(0, kittens)) upgrades[id].bought = true
+    const achievements = Array.from({ length: 640 }, () => false)
+    for (let id = 0, left = won; left > 0; id++) {
+        if (SHADOW.includes(id)) continue
+        achievements[id] = true
+        left--
+    }
+    return { upgrades, achievements, ascensionMode: 0, auras: [], dragonLevel: 27, slots: [], ...more }
+}
+
+test('Breath of Milk is worth what the kittens make of it', () => {
     const S = boot({}).A.strategy.dragon
-    const milk = S.scoreAuras(MID_RUN).find(r => r.name === 'Breath of Milk')
-    assert.equal(milk.assumed, true)
-    assert.match(milk.why, /assumed/)
+    const gain = state =>
+        S.scoreAuras({ ...MID_RUN, milk: state }).find(r => r.name === 'Breath of Milk').gain /
+        MID_RUN.cps
+
+    assert.equal(gain(null), 0, 'nothing is claimed without a save')
+    assert.equal(gain(milk(0, 300)), 0, 'no kittens, no use for milk')
+    const late = gain(milk(12, 400))
+    assert.ok(late > 0.4 && late < 0.6, `a late save gets about half again, got ${late}`)
+    assert.ok(gain(milk(4, 100)) < late / 4, 'and an early one far less')
+})
+
+test('keeping Breath of Milk is worth as much as taking it up', () => {
+    const { milestones } = boot({}).A.strategy
+    const gain = (...auras) => milestones.breathOfMilkGain(milk(12, 400, { auras }), 0.05)
+    assert.ok(Math.abs(gain(1, 0) - gain(0, 0)) < 1e-9, 'worn or not')
+    // what Reality Bending lends out stays when the aura goes
+    assert.ok(Math.abs(gain(1, 18) - gain(0, 18)) < 1e-9, 'worn or not, next to Reality Bending')
+    assert.ok(gain(0, 18) < gain(0, 0), 'and there is a little less left to add')
+})
+
+test('the dragon does not go back on Breath of Milk once it wears it', () => {
+    const S = boot({}).A.strategy.dragon
+    const RADIANT = 15
+    // Elder Battalion speeds the grandmas up, so their share falls without it
+    const wearing = (aura, grandmaShare) =>
+        S.chooseAuras({
+            ...MID_RUN,
+            slot2: true,
+            goldenCps: 0,
+            buffBonusCps: 0,
+            otherBuildings: 100,
+            grandmaShare,
+            aura: RADIANT,
+            aura2: aura,
+            milk: milk(17, 600, { auras: [RADIANT, aura] })
+        })
+    const pair = choice => [choice.primary, choice.secondary].sort((a, b) => a - b).join()
+    assert.equal(pair(wearing(3, 0.75)), '1,15')
+    assert.equal(pair(wearing(1, 0.6)), '1,15')
+})
+
+test('the two auras that change golden cookies get in each other’s way', () => {
+    const S = boot({}).A.strategy.dragon
+    const reaper = { aura: 10, kind: 'harvestRoll', gain: 100, score: 1.1, mult: 1.1 }
+    const flight = { aura: 11, kind: 'flightRoll', gain: 100, score: 1.1, mult: 1.1 }
+    const other = { aura: 7, kind: 'goldenRate', gain: 100, score: 1.1, mult: 1.1 }
+    assert.equal(S.pairGain(reaper, other), 200)
+    const both = S.pairGain(reaper, flight)
+    assert.ok(both > 140 && both < 150, `both were worth ${both}`)
+    assert.equal(S.pairGain(reaper, null), 100)
+    assert.equal(S.pairGain(null, null), 0)
 })
 
 test('Elder Battalion counts non-grandma building units and un-boosts an active aura', () => {
