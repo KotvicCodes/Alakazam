@@ -34,6 +34,9 @@ export const api = (function () {
     const SACRIFICE_TOOL = 'gardenTool-3'
     const FARM_CROP = 'bakerWheat'
 
+    // a mutation this likely per tick, in percent, is quicker than waiting for weeds
+    const QUICK_CHANCE = 1
+
     //! Reading the plot
 
     function unlockedKeys(garden) {
@@ -86,6 +89,7 @@ export const api = (function () {
     // among those keeps the wait down.
     function nextGoal(s) {
         let best = null
+        let quickWaits = false
         const slots = s.plotTiles ?? SIZE * SIZE
         for (const plant of plants.PLANTS) {
             if (s.unlocked.indexOf(plant.key) !== -1) continue
@@ -95,12 +99,35 @@ export const api = (function () {
                 // Total plot size alone cannot establish room for a recipe.
                 // Immortal plants may permanently block every eight-parent
                 // nursery while another mutation remains possible nearby.
-                if (Array.isArray(s.occupied) && Array.isArray(s.empty) && !bestNursery(s, candidate))
+                if (Array.isArray(s.occupied) && Array.isArray(s.empty) && !bestNursery(s, candidate)) {
+                    // on a full plot nothing has room, and a quick one only waits for some
+                    if (s.empty.length === 0 && recipe.chance >= QUICK_CHANCE) quickWaits = true
                     continue
+                }
                 if (!best || recipe.chance > best.recipe.chance) best = candidate
             }
         }
-        return best
+        if (best && best.recipe.chance >= QUICK_CHANCE) return best
+        return quickWaits ? null : sporeGoal(s) || best
+    }
+
+    //* sporeGoal
+    // Most of the seed log grows from two spores that no mutation leads to: see SPORES
+    // in data/plants.js. `growing` is when both are on their way and only have to ripen,
+    // `wild` when there is no meddleweed seed yet and one has to turn up by itself.
+    function sporeGoal(s) {
+        const { from, keys } = plants.SPORES
+        const missing = keys.filter(key => s.unlocked.indexOf(key) === -1)
+        if (missing.length === 0) return null
+        const planted = (s.occupied || []).map(tile => tile.plant?.key)
+        return {
+            plant: plants.byKey(missing[0]),
+            recipe: { target: missing[0], parents: [], chance: 0 },
+            spores: {
+                wild: s.unlocked.indexOf(from) === -1,
+                growing: missing.every(key => planted.indexOf(key) !== -1)
+            }
+        }
     }
 
     //! Acting on tiles
@@ -240,6 +267,12 @@ export const api = (function () {
         if (!tile.plant) return null
         const key = tile.plant.key
         if (s.unlocked.indexOf(key) === -1) return 'unlocks its seed'
+        if (goal?.spores && !goal.spores.growing) {
+            // the older a weed, the likelier it leaves a spore
+            if (key === plants.SPORES.from) return isDying(tile) ? 'may leave a spore' : null
+            // and a wild one only comes up with nothing growing around it
+            if (plants.VALUABLE.indexOf(key) === -1) return 'makes room for meddleweed'
+        }
         if (goal && goal.recipe && goal.recipe.parents.indexOf(key) !== -1) {
             if (!Array.isArray(s.occupied) || !Array.isArray(s.empty)) return null
             const nursery = bestNursery(s, goal)
@@ -356,18 +389,27 @@ export const api = (function () {
     //* preferSoil
     // wood chips triple the mutation rate at the cost of how much the plants
     // themselves produce, which is the right trade while hunting for seeds and the
-    // wrong one once the log is complete. Clay is the other way round.
-    function preferSoil(s) {
-        const soil = plants.SOILS.find(soil => soil.key === (s.complete ? 'clay' : 'woodChips'))
-        if (!soil || s.soil === soil.id) return
-        const el = document.getElementById('gardenSoil-' + soil.id)
-        if (!el || (el.classList && el.classList.contains('disabled'))) return
-        simulateClick(el)
-        console.log(
-            s.complete
-                ? 'Alakazam: switching the garden to clay for stronger crops'
-                : 'Alakazam: switching the garden to wood chips to triple mutation chances'
-        )
+    // wrong one once the log is complete. Clay is the other way round. Neither suits
+    // meddleweed: wood chips hold back nine weeds in ten, and fertilizer grows them
+    // fastest, or plain dirt on a farm too small for it.
+    const SOIL_CHOICES = {
+        finished: { soils: ['clay'], why: 'for stronger crops' },
+        spores: { soils: ['fertilizer', 'dirt'], why: 'to let meddleweed grow' },
+        hunting: { soils: ['woodChips'], why: 'to triple mutation chances' }
+    }
+
+    function preferSoil(s, goal) {
+        const { soils, why } =
+            SOIL_CHOICES[s.complete ? 'finished' : goal?.spores ? 'spores' : 'hunting']
+        for (const key of soils) {
+            const soil = plants.SOILS.find(soil => soil.key === key)
+            if (!soil || s.soil === soil.id) return
+            const el = document.getElementById('gardenSoil-' + soil.id)
+            if (!el || (el.classList && el.classList.contains('disabled'))) continue
+            simulateClick(el)
+            console.log(`Alakazam: switching the garden soil ${why}`)
+            return
+        }
     }
 
     //! With every seed unlocked
@@ -424,12 +466,16 @@ export const api = (function () {
         return true
     }
 
-    //* fillPlot
+    //* seedsInflated
     // seeds are priced on the production showing, so not while a buff inflates it. A
     // buff nobody has named yet might, and is named within a second or so.
-    function fillPlot(s) {
-        if (buffs.active().some(b => !b.effect || b.effect.production)) return false
-        return s.empty.filter(tile => plantAt(FARM_CROP, tile)).length > 0
+    function seedsInflated() {
+        return buffs.active().some(b => !b.effect || b.effect.production)
+    }
+
+    function fillPlot(s, crop = FARM_CROP) {
+        if (seedsInflated()) return false
+        return s.empty.filter(tile => plantAt(crop, tile)).length > 0
     }
 
     function finished(s) {
@@ -448,6 +494,14 @@ export const api = (function () {
         return s.sacrificed ? 'growing wheat' : 'sacrificing the garden'
     }
 
+    //* huntingGoal
+    function huntingGoal(goal) {
+        if (!goal) return 'none reachable'
+        if (!goal.spores) return `${goal.plant.name} (${goal.recipe.chance}% per tick)`
+        if (goal.spores.growing) return 'ripening spores'
+        return goal.spores.wild ? 'waiting for a wild meddleweed' : `${goal.plant.name} from meddleweed`
+    }
+
     //! Tick
 
     async function tick() {
@@ -461,20 +515,15 @@ export const api = (function () {
             soil: s.soil,
             occupied: s.occupied.length,
             empty: s.empty.length,
-            goal: s.complete
-                ? finishedGoal(s)
-                : goal
-                  ? `${goal.plant.name} (${goal.recipe.chance}% per tick)`
-                  : 'none reachable'
+            goal: s.complete ? finishedGoal(s) : huntingGoal(goal)
         }
 
         if (s.frozen) return
 
-        // crops that waited for the bank until their last tick are all due at once,
-        // and whatever is not taken now is lost
-        const due = s.occupied.filter(
-            tile => tile.plant && plants.PAYOUTS[tile.plant.key] && isDying(tile)
-        )
+        // crops that waited for the bank until their last tick are all due at once, as
+        // are the weeds of a whole plot, and whatever is not taken now is lost
+        const waited = key => plants.PAYOUTS[key] || key === plants.SPORES.from
+        const due = s.occupied.filter(tile => tile.plant && waited(tile.plant.key) && isDying(tile))
         for (const tile of due) {
             const why = worthHarvesting(tile, s, goal)
             if (why && harvest(tile, why)) lastActionAt = Date.now()
@@ -485,7 +534,7 @@ export const api = (function () {
         if (Date.now() - lastActionAt < 30000) return
 
         // the soil matters only to a garden that will stand for a while
-        if (!s.complete || s.sacrificed) preferSoil(s)
+        if (!s.complete || s.sacrificed) preferSoil(s, goal)
 
         // harvest anything finished and worth taking
         for (const tile of s.occupied) {
@@ -501,8 +550,15 @@ export const api = (function () {
             return
         }
 
+        if (goal?.spores) {
+            const { wild, growing } = goal.spores
+            if (!wild && !growing && fillPlot(s, plants.SPORES.from)) lastActionAt = Date.now()
+            return
+        }
+
         // then fill empty ground with whatever the current goal still lacks,
         // always keeping an empty nursery tile for the mutation to appear in
+        if (seedsInflated()) return
         for (const step of planPlanting(s, goal)) {
             if (plantAt(step.key, step.tile)) lastActionAt = Date.now()
         }

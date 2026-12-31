@@ -132,6 +132,14 @@ export const api = (function () {
         // to match, so a share of production has to be a share of the same one
         const cps = view.reserve ? view.reserve.baseCps : view.cps
 
+        // Kittens scale with milk rather than stating a number, so theirs is worked out
+        // from the save. The crate is stamped with the id of its upgrade.
+        const kitten = window.Alakazam.strategy.milestones.kittenGain(
+            { ...view, upgrades: view.owned, achievements: view.won },
+            /^id:(\d+)$/.exec(upgrade.key || '')?.[1]
+        )
+        if (Number.isFinite(kitten) && Number.isFinite(cps)) return cps * kitten
+
         // This doubles the base mouse/cursor terms before additive finger and
         // clicking bonuses. The measured totals do not separate those terms,
         // and their size cannot establish which bonuses are owned. Keep the
@@ -197,8 +205,8 @@ export const api = (function () {
             if (Number.isFinite(pct) && Number.isFinite(cps)) return cps * (pct / 100)
         }
 
-        // kitten upgrades scale with milk rather than stating a number. they are
-        // reliably strong, so treat them as a solid multiplier rather than unknown.
+        // a kitten without a save to read the milk from. they are reliably strong, so
+        // treat them as a solid multiplier rather than unknown.
         if (/you gain more cps the more milk you have/i.test(text)) {
             return Number.isFinite(cps) ? cps * 0.1 : NaN
         }

@@ -137,6 +137,13 @@ export const api = (function () {
     // these spread on their own and crowd out whatever is being cultivated
     const WEEDS = ['meddleweed', 'brownMold', 'whiteMildew', 'crumbspore']
 
+    //* Spores
+    // Crumbspore and doughshroom only grow from each other, and so do brown mold and
+    // white mildew. The way in is a meddleweed, which grows wild on empty ground and
+    // leaves one of these behind when it is uprooted: 0.2% likely per point of its age,
+    // so nearly a fifth of the time just before it dies at 100.
+    const SPORES = { from: 'meddleweed', keys: ['brownMold', 'crumbspore'] }
+
     //* Soils
     // id order matches the game's soil list. wood chips triple mutation rates at
     // the cost of plant effectiveness, which is exactly the trade to make while
@@ -206,6 +213,7 @@ export const api = (function () {
         VALUABLE,
         PAYOUTS,
         WEEDS,
+        SPORES,
         SOILS,
         PLOT_LIMITS,
         byKey,

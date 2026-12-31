@@ -259,9 +259,9 @@ purchased last playthrough", and after the reset there is no last playthrough.
 - ~~**Sugar Frenzy.**~~ Built in `modules/lumps.ts`, v1.4.10. It costs one lump.
 - **Shimmering Veil.** A late-game toggle that trades clicks for flat production.
   Right for idle play, and broken by the first click of the autoclicker.
-- **Milk and kittens.** Kitten upgrades scale with milk, which scales with
-  achievements. Currently handled by a fixed estimate in the upgrade scorer; a
-  real model would read the milk level and compute the actual delta.
+- ~~**Milk and kittens.**~~ Built in `strategy/milestones.ts`, v1.4.12. Kittens in the
+  store, Breath of Milk and Mokalsium are priced on the achievements and kittens in
+  the save. Whiskerbloom, which strengthens milk as well, is not counted yet.
 - **Buff totals.** `measure/buffs.js` reads how much of a buff has elapsed out of
   its pie timer, which is a fraction, so turning it into seconds needs the buff's
   total length from the caller. The tooltip states it in prose ("Cookie production
