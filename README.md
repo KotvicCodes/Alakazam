@@ -333,8 +333,10 @@ chains pay out of the bank link by link.
   combo is running, so a Clot or a Ruin cannot end it. Long buffs that are not a
   combo, such as Sugar blessing, do not hold them off. One conjured by a spell cast
   from here is judged on what it is known to hold.
-- **Stock market** — the save records each good's hidden trend outright, so
-  Alakazam trades on that. Switch trading off and it keeps reporting the signals
+- **Stock market** — the save records each good's hidden trend and momentum outright,
+  so Alakazam holds what climbs and sells what falls. How fast a good has to climb
+  depends on the overhead, which brokers lower. A pass puts at most half of the bank
+  into stock. With the panel closed it trades on the save, once per autosave. Switch trading off and it keeps reporting the signals
   without touching your money.
 - **Ascension** — follows the wiki's ascension guide: the next prestige target
   above where the save already stands, then a fixed shopping order through the

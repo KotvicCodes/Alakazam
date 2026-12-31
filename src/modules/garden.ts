@@ -33,6 +33,7 @@ export const api = (function () {
     // the tool that sacrifices the garden, unlocked only by a complete seed log
     const SACRIFICE_TOOL = 'gardenTool-3'
     const FARM_CROP = 'bakerWheat'
+    const FARM = 2
 
     // a mutation this likely per tick, in percent, is quicker than waiting for weeds
     const QUICK_CHANCE = 1
@@ -49,7 +50,7 @@ export const api = (function () {
 
     function state() {
         const garden = save.minigame('garden')
-        const farm = save.building(2)
+        const farm = save.building(FARM)
         if (!garden || !farm || farm.level < 1) return null
 
         const unlocked = unlockedKeys(garden)
@@ -151,6 +152,8 @@ export const api = (function () {
     // https://github.com/ozh/cookieclicker/blob/gh-pages/minigameGarden.js
     // compare those live sprites instead of interpreting localized tooltip prose.
     // never cache readiness: even the same species can be replanted between ticks.
+    // the game keeps the sprites up to date while the garden is closed, so whether the
+    // tile takes up any room on the page says nothing about them.
     function stageOf(tile) {
         const el = tileEl(tile.x, tile.y)
         const icon = document.getElementById(`gardenTileIcon-${tile.x}-${tile.y}`)
@@ -158,8 +161,6 @@ export const api = (function () {
         const seedIcon = seed ? seed.querySelector<HTMLElement>('.gardenSeedIcon') : null
         if (!el || !el.isConnected || !icon || !el.contains(icon) || !seedIcon) return null
         if (el.style.display !== 'block' || icon.style.display !== 'block') return null
-        const rect = el.getBoundingClientRect()
-        if (rect.width <= 0 || rect.height <= 0) return null
 
         const position = spritePosition(icon)
         const reference = spritePosition(seedIcon)
@@ -447,11 +448,15 @@ export const api = (function () {
             SOIL_CHOICES[s.complete ? 'finished' : goal?.spores ? 'spores' : 'hunting']
         for (const key of soils) {
             const soil = plants.SOILS.find(soil => soil.key === key)
-            if (!soil || s.soil === soil.id) return
-            const el = document.getElementById('gardenSoil-' + soil.id)
-            if (!el || (el.classList && el.classList.contains('disabled'))) continue
+            const el = soil && document.getElementById('gardenSoil-' + soil.id)
+            // the game greys out what the farm is too small for, but only while the
+            // garden is open, so that is read off the farm instead
+            if (!el || (save.building(FARM)?.amount || 0) < soil.farms) continue
+            const chosen = () => el.classList.contains('on')
+            if (chosen()) return
             simulateClick(el)
-            console.log(`Alakazam: switching the garden soil ${why}`)
+            // refused within ten minutes of the last change
+            if (chosen()) console.log(`Alakazam: switching the garden soil ${why}`)
             return
         }
     }

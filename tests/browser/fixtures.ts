@@ -116,6 +116,7 @@ async function stockCapacity(page) {
         for (const good of market.goodsById) {
             good.val = 50
             good.mode = 5
+            good.d = 0
             good.stock = 0
             good.last = 0
         }
