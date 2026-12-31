@@ -205,7 +205,6 @@ for (const [description, change] of <[string, (h: any) => unknown][]>[
     ['unrecognized species row', h => (h.icon.style.backgroundPosition = '-192px -385px')],
     ['missing seed reference', h => (h.game.doc.getElementById('gardenSeed-8').children = [])],
     ['hidden tile', h => (h.tile.style.display = 'none')],
-    ['hidden garden', h => (h.tile.getBoundingClientRect = () => ({ width: 0, height: 0 }))],
     ['detached tile', h => (h.tile.isConnected = false)],
     ['icon outside the tile', h => (h.tile.children = [])]
 ]) {
@@ -218,6 +217,13 @@ for (const [description, change] of <[string, (h: any) => unknown][]>[
         assert.equal(h.tile.events.includes('click'), false)
     })
 }
+
+test('a ripe plant is harvested while the garden is closed', async () => {
+    const h = await gardenBoot({ age: 50 })
+    h.tile.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 })
+    await h.tick()
+    assert.equal(h.live.unlocked.has(8), true)
+})
 
 test('localized prose needs no interpretation when the live sprite is verified', async () => {
     const h = await gardenBoot({ age: 50 })

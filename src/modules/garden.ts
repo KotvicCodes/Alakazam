@@ -147,6 +147,8 @@ export const api = (function () {
     // https://github.com/ozh/cookieclicker/blob/gh-pages/minigameGarden.js
     // compare those live sprites instead of interpreting localized tooltip prose.
     // never cache readiness: even the same species can be replanted between ticks.
+    // the game keeps the sprites up to date while the garden is closed, so whether the
+    // tile takes up any room on the page says nothing about them.
     function stageOf(tile) {
         const el = tileEl(tile.x, tile.y)
         const icon = document.getElementById(`gardenTileIcon-${tile.x}-${tile.y}`)
@@ -154,8 +156,6 @@ export const api = (function () {
         const seedIcon = seed ? seed.querySelector<HTMLElement>('.gardenSeedIcon') : null
         if (!el || !el.isConnected || !icon || !el.contains(icon) || !seedIcon) return null
         if (el.style.display !== 'block' || icon.style.display !== 'block') return null
-        const rect = el.getBoundingClientRect()
-        if (rect.width <= 0 || rect.height <= 0) return null
 
         const position = spritePosition(icon)
         const reference = spritePosition(seedIcon)
