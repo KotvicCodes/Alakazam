@@ -72,8 +72,6 @@ export const api = (function () {
     // More often than this is just noise on the page.
     const BUY_ALL_EVERY_MS = 2000
 
-    const CHAIN_GRACE_MS = 5000
-
     let bought = 0
     let lastBuyAllAt = 0
     let buyAllPresses = 0
@@ -310,11 +308,7 @@ export const api = (function () {
     }
 
     async function tick(ctx) {
-        // A cookie chain pays out of the bank too, link by link, and its next link
-        // appears three seconds after the last one was clicked. Spending in between
-        // ends the chain. Which golden cookies start one cannot be told apart in
-        // every language, so every click gets the same short pause.
-        const chainPossible = () => Date.now() - window.Alakazam.shimmers.lastGoldenAt() < CHAIN_GRACE_MS
+        const { chainPossible } = window.Alakazam.shimmers
         const { claiming } = window.Alakazam.goldenSwitch
         if (chainPossible() || claiming()) return
         const lease = window.Alakazam.transactions.acquire('purchase')
