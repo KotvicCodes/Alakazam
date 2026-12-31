@@ -249,6 +249,8 @@ export const api = (function () {
         for (const good of sells.concat(buys)) {
             if (!lease.valid() || refusals >= MAX_REFUSALS) break
             const selling = /sell/.test(good.signal)
+            // a golden cookie may have been clicked while an order was going through
+            if (!selling && window.Alakazam.shimmers.chainPossible()) break
             if (!selling && budget === null) budget = spendable() * BUDGET_SHARE
             // reread holdings, capacity and funds after every preceding wait
             const executable = candidate(good, selling, s.overhead, budget)
@@ -300,6 +302,8 @@ export const api = (function () {
         }
 
         if (!s.trading) return
+        const { chainPossible } = window.Alakazam.shimmers
+        if (chainPossible()) return
         const lease = window.Alakazam.transactions.acquire('marketTrading')
         if (!lease) return
         try {

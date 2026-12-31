@@ -213,6 +213,17 @@ export const api = (function () {
 
     registry.register({ name: 'shimmers', interval: INTERVAL_MS, tick })
 
-    return { counts: () => ({ ...counts }), lastGoldenAt: () => lastGoldenAt }
+    //* chainPossible
+    // A cookie chain pays out of the bank link by link, and its next link appears three
+    // seconds after the last one was clicked. Spending in between ends the chain. Which
+    // golden cookies start one cannot be told apart in every language, so whoever spends
+    // makes the same short pause after each click.
+    const CHAIN_GRACE_MS = 5000
+
+    function chainPossible() {
+        return Date.now() - window.Alakazam.shimmers.lastGoldenAt() < CHAIN_GRACE_MS
+    }
+
+    return { counts: () => ({ ...counts }), lastGoldenAt: () => lastGoldenAt, chainPossible }
 })()
 window.Alakazam.shimmers = api

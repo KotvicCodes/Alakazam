@@ -573,6 +573,24 @@ test('one pass trades every good that is due, sales first', async () => {
     ])
 })
 
+test('no stock is bought while a golden cookie may have started a chain', async () => {
+    const h = marketBoot([
+        { val: 5, mode: 4, stock: 4, capacity: 10, delay: 100 },
+        { val: 5, mode: 3, capacity: 10 }
+    ])
+    let golden = Date.now()
+    h.A.shimmers.lastGoldenAt = () => golden
+    await marketTick(h)
+    assert.deepEqual(h.game.state.log, [], 'right after the click')
+
+    golden = 0
+    const trading = marketTick(h)
+    await sleep(20)
+    golden = Date.now()
+    await trading
+    assert.deepEqual(h.game.state.log, ['attempt sell 0'], 'clicked while a sale went through')
+})
+
 test('a pass never puts more than half of the bank into stock', async () => {
     // a unit is $1, or ten cookies and the overhead of twelve brokers
     const h = marketBoot([
