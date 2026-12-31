@@ -119,11 +119,11 @@ export const api = (function () {
 
         if (!best) return null
         best.role.forEach((k, i) => set(i, k))
-        // a parent that no tile needs only spreads
+        // a parent that no tile needs only spreads, unless it is there to pay out
         for (let i = 0; i < role.length; i++) {
             const k = role[i]
             const before = spots
-            if (k === -1) continue
+            if (k === -1 || (tiles[i].dear && stands[i] === k)) continue
             set(i, -1)
             if (spots < before) set(i, k)
         }

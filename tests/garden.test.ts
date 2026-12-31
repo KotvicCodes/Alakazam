@@ -408,7 +408,12 @@ test('worthHarvesting preserves unlocked mutation parents and harvests them othe
     assert.equal(h.live.id, 8)
 })
 
-function fullPlotBoot({ level = 3, unlocked = [0, 1], plot = [] }: Record<string, any> = {}) {
+function fullPlotBoot({
+    level = 3,
+    unlocked = [0, 1],
+    plot = [],
+    bank = 1e9
+}: Record<string, any> = {}) {
     let currentPlot = Array.from({ length: 6 }, (_, y) =>
         Array.from({ length: 6 }, (_, x) => (plot[y] && plot[y][x] ? [...plot[y][x]] : [0, 0]))
     )
@@ -422,7 +427,7 @@ function fullPlotBoot({ level = 3, unlocked = [0, 1], plot = [] }: Record<string
     const localStorage = fx.storage({ CookieClickerGame: makeSave() })
     const h = boot({
         localStorage,
-        game: { bank: 1e9, cps: 1000 }
+        game: { bank, cps: 1000 }
     })
 
     let now = Date.now()
@@ -762,6 +767,52 @@ test('a layout stays within the budget for its seeds', () => {
         const bill = Object.values<any>(roles).reduce((sum, key) => sum + (prices[key] || 0), 0)
         assert.ok(bill <= budget && spots > 0, `${bill} of ${budget} for ${spots} tiles`)
     }
+})
+
+test("a layout keeps crops that pay out where they are in nobody's way", () => {
+    const { data, strategy } = boot({}).A
+    const parents = data.plants.recipesFor('queenbeetLump')[0].parents
+    const tiles = Array.from({ length: 36 }, (_, i) => ({
+        x: i % 6,
+        y: Math.floor(i / 6),
+        plant: 'queenbeet',
+        dear: true
+    }))
+    const { roles, spots } = strategy.garden.layout({ tiles, parents, prices: {}, budget: 0 })
+    const left = Object.values(roles).filter(key => key === 'queenbeet').length
+    assert.equal(spots, 1)
+    assert.equal(left, 35, 'one makes room and the rest go on growing')
+})
+
+test('more than half of the bank only goes into the cheapest start there is', async () => {
+    const plot = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => [0, 0]))
+    const all = Array.from({ length: 34 }, (_, i) => i).filter(i => i !== 20 && i !== 21)
+    // the queenbeet these two are for takes a cheap chocoroot next to the bakeberry, or a
+    // very dear bakeberry next to the chocoroot
+    plot[5][5] = [9, 10]
+    plot[2][2] = [10, 10]
+    const h = fullPlotBoot({ level: 9, unlocked: all, plot, bank: 1.7e6 })
+    await h.A.store.ready('t')
+    await h.tick()
+    assert.deepEqual(
+        h.planted.map(p => String(p.key)),
+        ['chocoroot']
+    )
+})
+
+test('a layout worked out for a fuller bank is not planted from an emptier one', async () => {
+    const h = fullPlotBoot({ level: 9, unlocked: [0, 1, 2, 3, 4], bank: 2 * 3.408e6 })
+    await h.A.store.ready('t')
+    const s = h.A.garden.state()
+    const goal = h.A.garden.nextGoal(s)
+    assert.equal(goal.plant.key, 'shimmerlily')
+    h.A.garden.worthHarvesting({ x: 0, y: 0, plant: h.A.data.plants.byKey('clover') }, s, goal)
+    // still two clovers or three gildmillets, but no longer every mix of them
+    h.game.state.bank = 2 * 3e6
+    h.game.refresh()
+    await h.tick()
+    const spent = h.planted.reduce((sum, p) => sum + h.A.data.plants.seedPrice(p.key, 1000), 0)
+    assert.ok(spent > 0 && spent <= 3e6, `${spent} for seeds`)
 })
 
 test('a target that has sprouted is left to ripen while the hunt goes on', () => {
