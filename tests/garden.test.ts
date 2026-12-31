@@ -667,6 +667,24 @@ test('the hunt turns to meddleweed once only slow mutations are left', () => {
     assert.equal(goal([...slow, ...P.SPORES.keys]).spores, undefined, 'and then the hunt goes on')
 })
 
+test('a full plot does not send the hunt after spores while a quick mutation is left', () => {
+    const { A } = boot({})
+    const P = A.data.plants
+    const tiles = [0, 1, 2].flatMap(y => [0, 1, 2].map(x => ({ x, y })))
+    const crops = tiles.map((tile, i) => ({
+        ...tile,
+        plant: P.byKey(i % 2 ? 'thumbcorn' : 'bakerWheat')
+    }))
+    const goal = (unlocked, occupied, empty) =>
+        A.garden.nextGoal({ unlocked, plotTiles: 9, occupied, empty })
+    const early = ['bakerWheat', 'thumbcorn']
+    assert.equal(goal(early, crops, []), null, 'cronerice only waits for room')
+    assert.equal(goal(early, crops.slice(1), tiles.slice(0, 1)).plant.key, 'cronerice')
+    // with nothing quick left a full plot is no reason to stop
+    const slow = [...early, 'cronerice', 'gildmillet', 'clover', 'shimmerlily', 'elderwort']
+    assert.ok(goal(slow, crops, []).spores)
+})
+
 test('a meddleweed is left to grow old while its spores are missing', async () => {
     const h = await gardenBoot({ id: 13, age: 60, unlocked: [0, 13] })
     const goal = { plant: {}, recipe: { parents: [] }, spores: { wild: false, growing: false } }

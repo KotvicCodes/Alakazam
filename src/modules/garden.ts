@@ -89,6 +89,7 @@ export const api = (function () {
     // among those keeps the wait down.
     function nextGoal(s) {
         let best = null
+        let quickWaits = false
         const slots = s.plotTiles ?? SIZE * SIZE
         for (const plant of plants.PLANTS) {
             if (s.unlocked.indexOf(plant.key) !== -1) continue
@@ -98,13 +99,16 @@ export const api = (function () {
                 // Total plot size alone cannot establish room for a recipe.
                 // Immortal plants may permanently block every eight-parent
                 // nursery while another mutation remains possible nearby.
-                if (Array.isArray(s.occupied) && Array.isArray(s.empty) && !bestNursery(s, candidate))
+                if (Array.isArray(s.occupied) && Array.isArray(s.empty) && !bestNursery(s, candidate)) {
+                    // on a full plot nothing has room, and a quick one only waits for some
+                    if (s.empty.length === 0 && recipe.chance >= QUICK_CHANCE) quickWaits = true
                     continue
+                }
                 if (!best || recipe.chance > best.recipe.chance) best = candidate
             }
         }
         if (best && best.recipe.chance >= QUICK_CHANCE) return best
-        return sporeGoal(s) || best
+        return quickWaits ? null : sporeGoal(s) || best
     }
 
     //* sporeGoal
