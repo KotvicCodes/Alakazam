@@ -446,9 +446,16 @@ test('a slow parent is left to grow and the quick one is not bought before it ca
     await hunt(game, ['bakerWheat', 'thumbcorn', 'cronerice'])
     const seen = await game.evaluate(async () => {
         const garden = Game.Objects.Farm.minigame
-        const { cronerice, thumbcorn } = garden.plants
-        // nothing sprouts, so whatever goes missing was dug up
+        const { cronerice, thumbcorn, meddleweed } = garden.plants
+        // nothing sprouts but the weeds below, so whatever goes missing was dug up
         garden.getMuts = () => []
+        let seed = 7
+        Math.random = () => {
+            seed = (seed + 0x6d2b79f5) | 0
+            let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
         const real = Date.now
         let ahead = 0
         Date.now = () => real() + ahead
@@ -460,6 +467,11 @@ test('a slow parent is left to grow and the quick one is not bought before it ca
             Game.cookies = Game.cookiesd = Game.cookiesPs * 3600 * (8 + i / 30)
             garden.nextStep = 0
             garden.logic()
+            // one weed at a time, on one free tile after the other
+            for (const tile of garden.plot.flat())
+                if (tile[0] === meddleweed.id + 1) tile[0] = tile[1] = 0
+            const free = garden.plot.flat().filter(tile => tile[0] === 0)
+            if (i > 2) free[i % free.length][0] = meddleweed.id + 1
             garden.buildPlot()
             garden.draw()
             Game.Draw()

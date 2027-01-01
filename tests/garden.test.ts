@@ -893,3 +893,40 @@ test('the ages in the save decide when the quick parent goes in', async () => {
     assert.deepEqual(await kinds(20), [])
     assert.deepEqual(await kinds(54), ['thumbcorn'])
 })
+
+test('a layout outlasts a weed but not the loss of much of its ground', () => {
+    const { layout, stillFits } = boot({}).A.strategy.garden
+    const parents = ['cronerice', 'thumbcorn']
+    const grid = (width, height) =>
+        Array.from({ length: width * height }, (_, i) => ({
+            x: i % width,
+            y: Math.floor(i / width),
+            plant: null
+        }))
+    const keys = tiles => tiles.map(({ x, y }) => `${x},${y}`)
+    const plan = layout({ tiles: grid(6, 5), parents, prices: {}, budget: 1 })
+    const fits = open => stillFits({ ...plan, parents, open })
+    const open = keys(grid(6, 5))
+
+    assert.equal(fits(open), true)
+    const spots = open.filter(at => plan.roles[at] === null)
+    assert.ok(spots.every(weed => fits(open.filter(at => at !== weed))))
+    assert.equal(fits(open.filter(at => !spots.slice(0, 12).includes(at))), false)
+    assert.equal(fits(keys(grid(6, 6))), false, 'a farm level brings a new row')
+})
+
+test('a slow parent that no tile needs for now is left where it is', () => {
+    const { layout } = boot({}).A.strategy.garden
+    const tiles = (ticks: number) =>
+        [
+            [0, 'cronerice'],
+            [1, null],
+            [2, 'thumbcorn'],
+            [5, 'cronerice']
+        ].map(([x, plant]) => ({ x, y: 0, plant, ticks: plant === 'cronerice' ? ticks : 3 }))
+    const far = ticks =>
+        layout({ tiles: tiles(ticks), parents: ['cronerice', 'thumbcorn'], prices: {}, budget: 0 })
+            .roles['5,0']
+    assert.equal(far(73), 'cronerice')
+    assert.equal(far(3), null)
+})

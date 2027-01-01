@@ -259,10 +259,10 @@ export const api = (function () {
     // planted for it. A full plot of seeds may cost at most this share of the bank. The
     // fewest parents that work are always allowed: the game refuses what cannot be paid.
     const SEED_SHARE = 0.5
-    // A layout is kept until the ground, the recipe or the money for it changes: one worked
-    // out anew each time would keep moving parents that take hours to grow.
+    // A layout is kept until the recipe, much of the ground or the money for it changes: one
+    // worked out anew each time would keep moving parents that take hours to grow.
     const RICHER = 2
-    let planned = { signature: '', affordable: [], plan: null }
+    let planned = { recipe: '', affordable: [], plan: null }
 
     function layoutFor(s, goal) {
         if (!goal?.recipe?.parents.length || goal.spores) return null
@@ -288,16 +288,18 @@ export const api = (function () {
             )
             .sort((a, b) => a.y - b.y || a.x - b.x)
         const affordable = parents.map(key => Math.min(tiles.length, Math.floor(budget / prices[key])))
-        const signature = JSON.stringify([tiles.map(({ x, y }) => [x, y]), parents])
+        const { layout, stillFits } = window.Alakazam.strategy.garden
+        const recipe = parents.join()
+        const open = tiles.map(({ x, y }) => `${x},${y}`)
+        const keeps =
+            planned.plan && planned.recipe === recipe && stillFits({ ...planned.plan, parents, open })
         const bill = tiles.reduce((sum, { x, y, plant }) => {
             const key = planned.plan?.roles[`${x},${y}`]
             return key && key !== plant ? sum + prices[key] : sum
         }, 0)
         const richer = affordable.some((n, i) => n > 0 && n >= planned.affordable[i] * RICHER)
-        if (signature !== planned.signature || bill > budget || richer) {
-            const plan = window.Alakazam.strategy.garden.layout({ tiles, parents, prices, budget })
-            planned = { signature, affordable, plan }
-        }
+        if (!keeps || bill > budget || richer)
+            planned = { recipe, affordable, plan: layout({ tiles, parents, prices, budget }) }
         return planned.plan
     }
 
