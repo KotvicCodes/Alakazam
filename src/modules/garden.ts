@@ -290,7 +290,7 @@ export const api = (function () {
         const affordable = parents.map(key => Math.min(tiles.length, Math.floor(budget / prices[key])))
         const { layout, stillFits } = window.Alakazam.strategy.garden
         const recipe = parents.join()
-        const open = tiles.map(({ x, y }) => `${x},${y}`)
+        const open = usableTiles(s, goal)
         const keeps =
             planned.plan && planned.recipe === recipe && stillFits({ ...planned.plan, parents, open })
         const bill = tiles.reduce((sum, { x, y, plant }) => {
@@ -301,6 +301,14 @@ export const api = (function () {
         if (!keeps || bill > budget || richer)
             planned = { recipe, affordable, plan: layout({ tiles, parents, prices, budget }) }
         return planned.plan
+    }
+
+    //* usableTiles
+    // the tiles a layout can use, by "x,y": the empty ones and those with nothing on them
+    // that has to stay
+    function usableTiles(s, goal) {
+        const free = s.occupied.filter(tile => replaceable(tile, s, goal))
+        return [...s.empty, ...free].map(({ x, y }) => `${x},${y}`)
     }
 
     //* dueTiles
@@ -315,8 +323,9 @@ export const api = (function () {
         const byTile = new Map<string, any>(s.empty.map(tile => [`${tile.x},${tile.y}`, tile]))
         const missing = [...byTile.keys()].filter(at => roles[at])
         const ticks = Object.fromEntries(parents.map(key => [key, plants.growingTicks(key)]))
-        const due = window.Alakazam.strategy.garden.due({ roles, parents, missing, growing, ticks })
-        return due.map(at => byTile.get(at))
+        const open = usableTiles(s, goal)
+        const { due } = window.Alakazam.strategy.garden
+        return due({ roles, parents, open, missing, growing, ticks }).map(at => byTile.get(at))
     }
 
     //* replaceable

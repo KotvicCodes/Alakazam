@@ -189,17 +189,21 @@ export const api = (function () {
     // dead before anything can come of the two. So it waits until it would be ripe as
     // soon as the others are around the first tile that needs it.
     //
-    // `roles` is the layout, `missing` the tiles of it that are not planted yet, `growing`
-    // how many ticks each standing parent still needs, both by "x,y", and `ticks` how many
-    // a new seed of each kind takes.
-    function due({ roles, parents, missing, growing, ticks }: Record<string, any>) {
+    // `roles` is the layout, `open` the tiles that can be used, `missing` the ones that are
+    // not planted yet, `growing` how many ticks each standing parent still needs, all by
+    // "x,y", and `ticks` how many a new seed of each kind takes. A kept layout may name
+    // tiles that something worth keeping has come up on since: nothing mutates there, and
+    // no parent will stand there.
+    function due({ roles, parents, open, missing, growing, ticks }: Record<string, any>) {
         const kinds = [...new Set<string>(parents)]
+        const usable = new Set(open)
+        const near = at => around(roles, at).filter(next => usable.has(next))
         // when the others a tile needs next to it are ripe, or never if some are not there
         const ready = (spot, planting) => {
             const waits = kinds
                 .filter(kind => kind !== planting)
                 .map(kind => {
-                    const times = around(roles, spot)
+                    const times = near(spot)
                         .filter(at => roles[at] === kind)
                         .map(at => growing[at] ?? ticks[kind])
                         .sort((a, b) => a - b)
@@ -209,7 +213,7 @@ export const api = (function () {
         }
         return missing.filter(at => {
             const kind = roles[at]
-            const spots = around(roles, at).filter(spot => roles[spot] === null)
+            const spots = near(at).filter(spot => roles[spot] === null)
             return ticks[kind] + EARLY >= Math.min(...spots.map(spot => ready(spot, kind)))
         })
     }

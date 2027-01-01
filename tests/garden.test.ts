@@ -500,6 +500,12 @@ function fullPlotBoot({
     return {
         ...h,
         planted,
+        put: (x, y, id) => {
+            currentPlot[y][x] = [id + 1, 1]
+            const { style } = h.game.doc.getElementById(`gardenTileIcon-${x}-${y}`)
+            style.display = 'block'
+            style.backgroundPosition = `-48px ${-id * 48}px`
+        },
         grow: async by => {
             for (const tile of currentPlot.flat()) if (tile[0] > 0) tile[1] += by
             localStorage.setItem('CookieClickerGame', makeSave())
@@ -854,8 +860,16 @@ test('a quick parent waits until it would ripen together with the slow one', () 
     const ticks = { cronerice: 73, thumbcorn: 3 }
     const parents = ['cronerice', 'thumbcorn']
     const roles = { '0,0': 'cronerice', '1,0': null, '2,0': 'thumbcorn' }
-    const plant = (missing, growing, more = {}) => [
-        ...due({ roles, parents, missing, growing, ticks, ...more })
+    const plant = (missing, growing, more: Record<string, any> = {}) => [
+        ...due({
+            roles,
+            parents,
+            open: Object.keys(more.roles || roles),
+            missing,
+            growing,
+            ticks,
+            ...more
+        })
     ]
     assert.deepEqual(plant(['0,0', '2,0'], {}), ['0,0'], 'only the slow one goes in at first')
     assert.deepEqual(plant(['2,0'], { '0,0': 40 }), [])
@@ -876,6 +890,35 @@ test('a quick parent waits until it would ripen together with the slow one', () 
         ['0,0', '2,0'],
         'two of a kind have nothing to wait for'
     )
+
+    const ripe = { '0,0': 0 }
+    assert.deepEqual(plant(['2,0'], ripe, { open: ['0,0', '2,0'] }), [], 'no tile left to mutate')
+    assert.deepEqual(
+        plant(['2,0'], { '0,0': 0 }, { ...two, open: ['0,0', '1,0', '2,0'] }),
+        [],
+        'the second slow one has no room to come'
+    )
+})
+
+test('no seed is bought for a tile that something worth keeping grows on', async () => {
+    const h = fullPlotBoot({ level: 9, unlocked: [0, 1, 2, 8] })
+    await h.A.store.ready('t')
+    await h.tick()
+    assert.deepEqual([...new Set(h.planted.map(p => p.key))], ['cronerice'])
+    // the only tiles the thumbcorn at 0,1 is there for
+    for (const [x, y] of [
+        [0, 0],
+        [1, 0],
+        [0, 2],
+        [1, 2]
+    ])
+        h.put(x, y, 8)
+    await h.grow(53)
+    h.advance()
+    await h.tick()
+    const corn = h.planted.filter(p => p.key === 'thumbcorn').map(p => `${p.x},${p.y}`)
+    assert.ok(corn.length > 0)
+    assert.ok(!corn.includes('0,1'), 'a thumbcorn with nothing to do')
 })
 
 test('the ages in the save decide when the quick parent goes in', async () => {
