@@ -28,9 +28,8 @@ export const api = (function () {
     // That last step is also the game's "Debt evasion" achievement.
 
     const { save, store, registry, catalog, buffs, live, wrinklers } = window.Alakazam
-    const { worthAscending, cookiesFor } = window.Alakazam.strategy.ascend
-    const { priority, COST, PERMANENT_PICKS, SLOT_NAMES, KITTEN, permanentRank, normalise } =
-        window.Alakazam.data.heavenly
+    const { worthAscending, cookiesFor, slotPick } = window.Alakazam.strategy.ascend
+    const { priority, COST, SLOT_NAMES, normalise } = window.Alakazam.data.heavenly
     const loanData = window.Alakazam.data.loans
     const act = window.Alakazam.safety.bind('ascend', window.Alakazam.act.ascend)
     const loanAct = window.Alakazam.safety.bind('ascend', window.Alakazam.act.loans)
@@ -51,7 +50,7 @@ export const api = (function () {
     // turn a shopping pass into a frozen page
     const SLICE_MS = 2000
 
-    // slices the permanent slot pass may take before reincarnating anyway
+    // slices without progress before the pass over the permanent slots is given up
     const REPICK_SLICES = 4
 
     //* ASCEND_MARGIN_S
@@ -270,197 +269,123 @@ export const api = (function () {
         return window.Alakazam.safety.wait('ascend', ms)
     }
 
-    //* bestPermanent
-    // Which of the offered upgrades to make permanent.
-    //
-    // The dearest kitten wins. Kittens multiply production by a figure that grows
-    // with milk, milk grows with achievements, and achievements are the one thing
-    // an ascension never takes away, so a kitten is worth strictly more in every
-    // future run than it was in this one. Which kitten is the strongest depends
-    // entirely on how far the save has come, and their tiers are three orders of
-    // magnitude apart in price, so the price the crate's own tooltip quotes ranks
-    // them without a table to keep up to date.
-    //
-    // The named list is the fallback, for the click multipliers and for a save
-    // whose prices could not be read.
-    function bestPermanent(choices) {
-        // a price of zero is a tooltip that had nothing to say, not a free upgrade
-        const priced = choices.filter(c => KITTEN.test(c.name) && c.price > 0)
-        if (priced.length > 0) {
-            return priced.reduce((best, c) => (c.price > best.price ? c : best))
-        }
-        for (const want of PERMANENT_PICKS) {
-            const hit = choices.find(c => c.name === want)
-            if (hit) return hit
-        }
-        return null
+    //! Permanent slots
+    // Every slot can be reassigned at every ascension, and what belongs in it changes with
+    // the save. The picker only offers what the run that just ended has bought, so it has to
+    // happen here, before reincarnating. What a slot should hold depends on the other slots
+    // (see slotPick), so all of them are read before the first is opened.
+
+    // the slots of this ascension by crate id, with what each holds: null if it is empty and
+    // undefined if it cannot be told. Heavenly upgrades that are no slot are left out.
+    let slots = new Map<string, string | null | undefined>()
+    let slotsRead = new Set<string>()
+    let slotsDone = new Set<string>()
+    let pendingSlot = null
+
+    // slices in a row that got nowhere, and how far the last one came
+    let repickTries = 0
+    let repickProgress = -1
+
+    function resetSlots() {
+        slots = new Map()
+        slotsRead = new Set()
+        slotsDone = new Set()
+        pendingSlot = null
+        repickTries = 0
+        repickProgress = -1
     }
 
     //* fillSlot
-    // A permanent upgrade slot opens a picker instead of buying anything. Rank
-    // what is on offer and take the best; if nothing on offer is worth a slot,
-    // cancel out rather than committing it to whatever happened to be first in the
-    // list, since the slot can be reassigned at any later ascension but not this
-    // run.
-    //
-    // `holding` is what the slot already contains, when it contains anything. The
-    // game never lists a slot's own occupant among the choices, so without this a
-    // reassignment pass would take the best of what is left and quietly swap the
-    // strongest kitten on the save out for the second strongest.
-    //
-    // Every choice has to be named before any of them can be ranked, and a name
-    // costs a hover. On a first ascension there are a great many of them, so this
-    // shares the caller's time slice and simply comes back next tick with whatever
-    // it learned cached.
-    async function fillSlot(until, holding) {
-        if (!act.promptIs('permanent')) return false
-
+    // Give the slot whose picker is open the best upgrade on offer, or back out if that is
+    // what it holds already. False if it has to come back: every choice has to be named
+    // first, and a name costs a hover, so this shares the caller's time slice.
+    async function fillSlot(id, until) {
+        const held = act.permanentHeld()
         const choices = []
-        for (const choice of act.permanentChoices()) {
+        for (const choice of [...(held ? [held] : []), ...act.permanentChoices()]) {
             if (Date.now() > until) return false
             const found = await describe(choice)
-            // the hover lock is held elsewhere. Ranking a partial list would pick
-            // a weaker upgrade than the one we have not looked at yet.
+            // the hover lock is held elsewhere
             if (!found) return false
             choices.push({ ...choice, ...found })
         }
 
-        const picked = bestPermanent(choices)
-        if (picked && holding && permanentRank(picked.name) >= permanentRank(holding)) {
-            // everything on offer is weaker than what is in there already, which is
-            // the normal answer for a slot that was filled well the last time
+        const others = [...slots].filter(([other, name]) => other !== id && name).map(([, name]) => name)
+        const holding = held && choices[0]
+        const picked = slotPick(choices, others)
+        // without a price there is no telling whether anything beats it
+        const keep = holding && !(holding.price > 0)
+        if (!picked || picked === holding || keep) {
             act.cancelPrompt('permanent')
-            return false
-        }
-        if (!picked) {
-            console.log('Alakazam: no preferred permanent upgrade on offer, leaving the slot empty')
-            // back out rather than leaving the picker open. It is modal as far as
-            // the tree is concerned, so anything left unbought would wait behind it
-            // for the rest of the ascension.
-            act.cancelPrompt('permanent')
-            return false
+            return true
         }
 
         act.pickPermanent(picked)
         await wait(REDRAW_MS)
-        const done = act.confirmPrompt('permanent')
-        if (done) {
-            console.log(
-                holding
-                    ? `Alakazam: permanent slot ${holding} -> ${picked.name}`
-                    : `Alakazam: ${picked.name} made permanent`
-            )
-        }
-        return done
+        if (!act.confirmPrompt('permanent')) return false
+        slots.set(id, picked.name)
+        console.log(
+            holding
+                ? `Alakazam: permanent slot ${holding.name} -> ${picked.name}`
+                : `Alakazam: ${picked.name} made permanent`
+        )
+        return true
     }
 
-    //! Reassigning the slots
-    // A permanent slot is not a decision made once. It is reassignable at every
-    // ascension, and what belongs in it changes with the save: kittens multiply
-    // production by a figure that grows with milk, milk grows with achievements, and
-    // achievements never go away. So the run that just ended nearly always owns a
-    // stronger kitten than the run that filled the slot did.
-    //
-    // Until now a slot was only ever filled at the moment it was bought, so a slot
-    // bought at the third ascension was still holding a third-ascension kitten twenty
-    // ascensions later. Every run since had been paying for that.
-    //
-    // It has to happen here, on the ascension screen, before reincarnating: the game
-    // offers "all the upgrades you've purchased last playthrough", and after the
-    // reset there is no last playthrough to offer.
-
-    // slots seen this ascension, so a pass that runs over several ticks does not
-    // reopen a picker it has already been through
-    let slotsDone = new Set()
-    let pendingSlot = null
-
+    //* resumeSlot
+    // carry on with the picker on screen. One that this pass did not open belongs to a slot
+    // that was just bought: close it, because the pass over all slots fills it later.
     async function resumeSlot(until) {
-        if (pendingSlot && pendingSlot.prompt !== window.Alakazam.safety.prompt()) {
-            // Never resume a replacement picker without its original occupant.
-            // Close our owned picker and let the slot audit read it afresh.
+        if (pendingSlot?.prompt !== window.Alakazam.safety.prompt()) {
             pendingSlot = null
             act.cancelPrompt('permanent')
-            return false
+            return true
         }
-        const pending = pendingSlot?.prompt === window.Alakazam.safety.prompt() ? pendingSlot : null
-        await fillSlot(until, pending?.holding)
+        const done = await fillSlot(pendingSlot.id, until)
         if (act.promptIs('permanent')) return false
-        if (pending) slotsDone.add(pending.id)
+        if (done) slotsDone.add(pendingSlot.id)
         pendingSlot = null
         return true
     }
 
-    // how many time slices the reassignment pass gets before the run is allowed to
-    // end without it
-    let repickTries = 0
-
-    //* readSlot
-    // what a tree crate is, and what it is holding. One hover answers both: the
-    // tooltip names the slot, and a filled one prints its occupant above the
-    // description. Returns null when the hover lock is held elsewhere.
-    async function readSlot(crate, index) {
-        const tip = await tooltip.readTooltip(crate.element)
-        if (!tip || !tip.name) return null
-        const name = normalise(tip.name)
-        const slot = SLOT_NAMES.indexOf(name)
-        if (slot === -1) return { name, slot: -1, holding: null }
-
-        // A filled slot prints its occupant by name above its own description, so the
-        // best-ranked name in the tooltip is what it is holding. Nothing else in a
-        // slot's description is an upgrade name.
-        //
-        // The tooltip is asked before the save, and the order matters: the tree
-        // redraws the moment a slot is assigned, while the save takes up to a minute
-        // to admit it. Trusting the save first would mean a slot filled two seconds
-        // ago still reading as empty, and this pass would fill it again from a list
-        // that no longer contains what was just put in it, swapping the best kitten
-        // on the save out for the second best.
-        // both sides normalised, the way every other name comparison here is: the
-        // tree renders display names and the lists are folded flat
-        const text = normalise(tip.text || '')
-        for (const pick of PERMANENT_PICKS) {
-            if (text.indexOf(pick) !== -1) return { name, slot, holding: pick, empty: false }
+    //* readSlots
+    // What every owned slot holds. The tooltip of a slot names it. The save would too, but
+    // only knows of a slot filled this ascension after up to a minute.
+    async function readSlots(until) {
+        for (const crate of act.ownedCrates()) {
+            if (slotsRead.has(crate.id)) continue
+            // most of the tree has a name in the cache, and needs no hover
+            const known = nameCache().names[crate.id]
+            if (!known || SLOT_NAMES.includes(known)) {
+                if (Date.now() > until) return false
+                const tip = await tooltip.readTooltip(crate.element)
+                if (!tip || !tip.name) return false
+                const slot = SLOT_NAMES.indexOf(normalise(tip.name))
+                if (slot !== -1) {
+                    const held = /current:\s*([^\n]+)/i.exec(tip.text || '')
+                    const saved = save.get()?.scalars?.['permanentUpgrade' + slot]
+                    const empty = saved === -1 || saved === undefined
+                    slots.set(crate.id, held ? normalise(held[1]) : empty ? null : undefined)
+                }
+            }
+            slotsRead.add(crate.id)
         }
-
-        // nothing recognisable in the tooltip. The save settles it: a slot it says is
-        // empty gets filled, and one holding something this version cannot name is
-        // left alone, since an unknown upgrade is likelier to be newer than worse.
-        const scalars = (save.get() || {}).scalars || {}
-        const held = scalars['permanentUpgrade' + slot]
-        const empty = held === -1 || held === undefined
-        return { name, slot, holding: null, empty }
+        return true
     }
 
     //* repickSlots
     // one pass over the owned slots. Returns whether it got all the way through, so
     // the caller can come back for another slice rather than reincarnating early.
     async function repickSlots(until) {
+        if (!(await readSlots(until))) return false
         for (const crate of act.ownedCrates()) {
+            // a slot whose upgrade cannot be named is left as it is
+            if (slots.get(crate.id) === undefined || slotsDone.has(crate.id)) continue
             if (Date.now() > until) return false
-            if (slotsDone.has(crate.id)) continue
-
-            const found = await readSlot(crate, crate.id)
-            if (!found) return false
-            if (found.slot === -1) {
-                // an ordinary heavenly upgrade, owned. Nothing to do with it, and
-                // nothing to gain by looking at it again this ascension.
-                slotsDone.add(crate.id)
-                continue
-            }
-            if (!found.empty && !found.holding) {
-                // it is holding something this version has never heard of, which is
-                // more likely to be newer than better-known. Leave it be.
-                slotsDone.add(crate.id)
-                continue
-            }
 
             // clicking an owned slot runs its activateFunction and reopens the picker
             act.buy(crate)
-            pendingSlot = {
-                id: crate.id,
-                holding: found.holding,
-                prompt: window.Alakazam.safety.prompt()
-            }
+            pendingSlot = { id: crate.id, prompt: window.Alakazam.safety.prompt() }
             await wait(REDRAW_MS)
             if (!act.promptIs('permanent')) {
                 pendingSlot = null
@@ -470,6 +395,15 @@ export const api = (function () {
             await wait(REDRAW_MS)
         }
         return true
+    }
+
+    //* repickStuck
+    // whether slice after slice of the pass above achieved nothing
+    function repickStuck() {
+        const progress = slotsRead.size + slotsDone.size + Object.keys(nameCache().names).length
+        repickTries = progress === repickProgress ? repickTries + 1 : 0
+        repickProgress = progress
+        return repickTries >= REPICK_SLICES
     }
 
     //! shop
@@ -766,9 +700,7 @@ export const api = (function () {
             if (act.onAscendScreen()) {
                 skipped = new Set()
                 bought = []
-                slotsDone = new Set()
-                pendingSlot = null
-                repickTries = 0
+                resetSlots()
                 setPhase('shopping')
                 return
             }
@@ -799,13 +731,10 @@ export const api = (function () {
 
             // the tree is bought out; before leaving, look at what the permanent
             // slots are holding. This is the only moment the game will offer the
-            // run's own upgrades, and it gets a couple of slices before the run is
-            // allowed to end without it: a slot left as it was costs a little, and a
-            // run that never reincarnates costs everything.
-            if (repickTries < REPICK_SLICES && !(await repickSlots(Date.now() + SLICE_MS))) {
-                repickTries++
-                return
-            }
+            // run's own upgrades. The run is allowed to end without it once it stops
+            // getting anywhere: a slot left as it was costs a little, and a run that
+            // never reincarnates costs everything.
+            if (!(await repickSlots(Date.now() + SLICE_MS)) && !repickStuck()) return
             console.log(
                 bought.length > 0
                     ? `Alakazam: bought ${bought.join(', ')}, reincarnating.`
@@ -939,9 +868,7 @@ export const api = (function () {
         bought = []
         taken = []
         harvestFrom = 0
-        slotsDone = new Set()
-        pendingSlot = null
-        repickTries = 0
+        resetSlots()
         setup()
     }
 

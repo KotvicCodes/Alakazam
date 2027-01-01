@@ -40,7 +40,7 @@ function save(opts: Record<string, any> = {}) {
     scalars[27] = opts.heavenlyChipsSpent || 0
     scalars[29] = opts.ascensionMode || 0 // 0 is an ordinary run, anything else a challenge
     // the five permanent slots, by upgrade id, -1 for empty
-    ;(opts.permanentSlots || []).forEach((id, i) => {
+    ;(opts.permanentSlots || [-1, -1, -1, -1, -1]).forEach((id, i) => {
         scalars[30 + i] = id
     })
     scalars[35] = opts.dragonLevel || 0 // the dragon, which resets on every ascension
