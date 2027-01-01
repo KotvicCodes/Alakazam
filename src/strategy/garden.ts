@@ -17,9 +17,14 @@ export const api = (function () {
 
     // What a parent already standing in the right place is worth, in tiles. Without it
     // two equally good layouts could take turns uprooting each other. One that is dear
-    // and slow to grow is worth several, so it only goes if it is badly in the way.
+    // or slow to grow is worth several, so it only goes if it is badly in the way.
     const KEEP = 0.3
     const KEEP_DEAR = 4
+    const KEEP_TICKS = 15
+
+    // How many ticks too soon a quick parent may go in: growth is random, so one planted to
+    // the tick is as often late as early, and late costs more than a little of its life.
+    const EARLY = 1
 
     function generator(seed) {
         return () => {
@@ -32,9 +37,10 @@ export const api = (function () {
 
     //* layout
     // `tiles` are the ones that can be used, each with the plant key standing on it or
-    // null, and whether that is a `dear` one. `parents` is the recipe, `prices` what a
-    // seed of each costs, and `budget` what all the seeds still to be planted may cost
-    // together. The cheapest way to a single tile that can mutate is always allowed.
+    // null, whether that is a `dear` one and how many `ticks` it takes to grow. `parents`
+    // is the recipe, `prices` what a seed of each costs, and `budget` what all the seeds
+    // still to be planted may cost together. The cheapest way to a single tile that can
+    // mutate is always allowed.
     // Returns the plant each tile should hold, by "x,y", and how many tiles are left that
     // can mutate.
     function layout({ tiles, parents, prices, budget }: Record<string, any>) {
@@ -51,7 +57,10 @@ export const api = (function () {
         const role = tiles.map(() => -1)
         const count = tiles.map(() => kinds.map(() => 0))
         const mutates = i => role[i] === -1 && need.every((n, k) => count[i][k] >= n)
-        const worth = (i, k) => (k !== -1 && stands[i] === k ? (tiles[i].dear ? KEEP_DEAR : KEEP) : 0)
+        const keep = tiles.map(({ dear, ticks }) =>
+            dear ? KEEP_DEAR : Math.min(KEEP_DEAR, KEEP + (ticks || 0) / KEEP_TICKS)
+        )
+        const worth = (i, k) => (k !== -1 && stands[i] === k ? keep[i] : 0)
         const cost = (i, k) => (k === -1 || stands[i] === k ? 0 : price[k])
 
         // what the seeds around a tile come to that it lacks as things stand
@@ -129,11 +138,12 @@ export const api = (function () {
 
         if (!best) return null
         best.role.forEach((k, i) => set(i, k))
-        // a parent that no tile needs only spreads, unless it is there to pay out
+        // a parent that no tile needs only spreads, unless it is there to pay out or took
+        // long to grow: what made it useless may be a weed that is gone again soon
         for (let i = 0; i < role.length; i++) {
             const k = role[i]
             const before = spots
-            if (k === -1 || (tiles[i].dear && stands[i] === k)) continue
+            if (k === -1 || (stands[i] === k && keep[i] >= 1)) continue
             set(i, -1)
             if (spots < before) set(i, k)
         }
@@ -142,6 +152,72 @@ export const api = (function () {
         return { roles, spots }
     }
 
-    return { layout }
+    //* around
+    // the tiles next to one, by "x,y", that a layout says something about
+    function around(roles, at) {
+        const [x, y] = at.split(',').map(Number)
+        const near = []
+        for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) if (dx || dy) near.push(`${x + dx},${y + dy}`)
+        return near.filter(key => key in roles)
+    }
+
+    //* stillFits
+    // Whether a layout is good enough for the ground there is now, `open` being the tiles
+    // that can be used. Something is always coming up where it is not wanted, and planning
+    // anew for every weed would dig up parents that took hours to grow. So it takes a
+    // quarter of the tiles that can mutate to go, or a sixth more ground to come.
+    function stillFits({ roles, spots, parents, open }: Record<string, any>) {
+        const usable = new Set(open)
+        const fresh = open.filter(at => !(at in roles)).length
+        if (fresh * 6 >= Object.keys(roles).length) return false
+        const left = open.filter(spot => {
+            if (roles[spot] !== null) return false
+            const near = around(roles, spot).filter(at => usable.has(at))
+            return parents.every(
+                kind =>
+                    near.filter(at => roles[at] === kind).length >=
+                    parents.filter(p => p === kind).length
+            )
+        })
+        return left.length * 4 >= spots * 3
+    }
+
+    //* due
+    // Which of the parents still to be planted should go in now, as "x,y". Some take ten
+    // times as long to grow as others, and a quick one planted along with a slow one is
+    // dead before anything can come of the two. So it waits until it would be ripe as
+    // soon as the others are around the first tile that needs it.
+    //
+    // `roles` is the layout, `open` the tiles that can be used, `missing` the ones that are
+    // not planted yet, `growing` how many ticks each standing parent still needs, all by
+    // "x,y", and `ticks` how many a new seed of each kind takes. A kept layout may name
+    // tiles that something worth keeping has come up on since: nothing mutates there, and
+    // no parent will stand there.
+    function due({ roles, parents, open, missing, growing, ticks }: Record<string, any>) {
+        const kinds = [...new Set<string>(parents)]
+        const usable = new Set(open)
+        const near = at => around(roles, at).filter(next => usable.has(next))
+        // when the others a tile needs next to it are ripe, or never if some are not there
+        const ready = (spot, planting) => {
+            const waits = kinds
+                .filter(kind => kind !== planting)
+                .map(kind => {
+                    const times = near(spot)
+                        .filter(at => roles[at] === kind)
+                        .map(at => growing[at] ?? ticks[kind])
+                        .sort((a, b) => a - b)
+                    return times[parents.filter(p => p === kind).length - 1] ?? Infinity
+                })
+            return Math.max(0, ...waits)
+        }
+        return missing.filter(at => {
+            const kind = roles[at]
+            const spots = near(at).filter(spot => roles[spot] === null)
+            return ticks[kind] + EARLY >= Math.min(...spots.map(spot => ready(spot, kind)))
+        })
+    }
+
+    return { layout, stillFits, due }
 })()
 window.Alakazam.strategy.garden = api

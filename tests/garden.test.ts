@@ -500,6 +500,17 @@ function fullPlotBoot({
     return {
         ...h,
         planted,
+        put: (x, y, id) => {
+            currentPlot[y][x] = [id + 1, 1]
+            const { style } = h.game.doc.getElementById(`gardenTileIcon-${x}-${y}`)
+            style.display = 'block'
+            style.backgroundPosition = `-48px ${-id * 48}px`
+        },
+        grow: async by => {
+            for (const tile of currentPlot.flat()) if (tile[0] > 0) tile[1] += by
+            localStorage.setItem('CookieClickerGame', makeSave())
+            await h.A.registry.get('saveWatch').tick()
+        },
         tick: async () => {
             await h.A.registry.get('garden').tick()
             await h.A.registry.get('saveWatch').tick()
@@ -547,6 +558,10 @@ test('tick fills the layout around what is there, then leaves it alone, and keep
     nonAdjacent[5][5] = [2, 10]
     const split = fullPlotBoot({ level: 9, unlocked: [0, 1], plot: nonAdjacent })
     await split.A.store.ready('t')
+    await split.tick()
+    // the wheat takes longer, and the rest of the thumbcorn goes in once it is under way
+    await split.grow(10)
+    split.advance()
     await split.tick()
     const grown = split.planted
         .map(p => ({ ...p, key: p.key }))
@@ -789,7 +804,7 @@ test('more than half of the bank only goes into the cheapest start there is', as
     const all = Array.from({ length: 34 }, (_, i) => i).filter(i => i !== 20 && i !== 21)
     // the queenbeet these two are for takes a cheap chocoroot next to the bakeberry, or a
     // very dear bakeberry next to the chocoroot
-    plot[5][5] = [9, 10]
+    plot[5][5] = [9, 45]
     plot[2][2] = [10, 10]
     const h = fullPlotBoot({ level: 9, unlocked: all, plot, bank: 1.7e6 })
     await h.A.store.ready('t')
@@ -838,4 +853,123 @@ test('a target that has sprouted is left to ripen while the hunt goes on', () =>
         'duketater',
         'and it is tried again if it died'
     )
+})
+
+test('a quick parent waits until it would ripen together with the slow one', () => {
+    const { due } = boot({}).A.strategy.garden
+    const ticks = { cronerice: 73, thumbcorn: 3 }
+    const parents = ['cronerice', 'thumbcorn']
+    const roles = { '0,0': 'cronerice', '1,0': null, '2,0': 'thumbcorn' }
+    const plant = (missing, growing, more: Record<string, any> = {}) => [
+        ...due({
+            roles,
+            parents,
+            open: Object.keys(more.roles || roles),
+            missing,
+            growing,
+            ticks,
+            ...more
+        })
+    ]
+    assert.deepEqual(plant(['0,0', '2,0'], {}), ['0,0'], 'only the slow one goes in at first')
+    assert.deepEqual(plant(['2,0'], { '0,0': 40 }), [])
+    assert.deepEqual(plant(['2,0'], { '0,0': 3 }), ['2,0'])
+    assert.deepEqual(plant(['2,0'], { '0,0': 0 }), ['2,0'], 'and again whenever it died')
+
+    // a tile that needs two of the slow one waits for the second of them
+    const two = {
+        roles: { '0,0': 'cronerice', '0,1': 'cronerice', '1,0': null, '2,0': 'thumbcorn' },
+        parents: ['cronerice', 'cronerice', 'thumbcorn']
+    }
+    assert.deepEqual(plant(['2,0'], { '0,0': 0, '0,1': 40 }, two), [])
+    assert.deepEqual(plant(['2,0'], { '0,0': 0, '0,1': 1 }, two), ['2,0'])
+
+    const same = { roles: { '0,0': 'thumbcorn', '1,0': null, '2,0': 'thumbcorn' } }
+    assert.deepEqual(
+        plant(['0,0', '2,0'], {}, { ...same, parents: ['thumbcorn', 'thumbcorn'] }),
+        ['0,0', '2,0'],
+        'two of a kind have nothing to wait for'
+    )
+
+    const ripe = { '0,0': 0 }
+    assert.deepEqual(plant(['2,0'], ripe, { open: ['0,0', '2,0'] }), [], 'no tile left to mutate')
+    assert.deepEqual(
+        plant(['2,0'], { '0,0': 0 }, { ...two, open: ['0,0', '1,0', '2,0'] }),
+        [],
+        'the second slow one has no room to come'
+    )
+})
+
+test('no seed is bought for a tile that something worth keeping grows on', async () => {
+    const h = fullPlotBoot({ level: 9, unlocked: [0, 1, 2, 8] })
+    await h.A.store.ready('t')
+    await h.tick()
+    assert.deepEqual([...new Set(h.planted.map(p => p.key))], ['cronerice'])
+    // the only tiles the thumbcorn at 0,1 is there for
+    for (const [x, y] of [
+        [0, 0],
+        [1, 0],
+        [0, 2],
+        [1, 2]
+    ])
+        h.put(x, y, 8)
+    await h.grow(53)
+    h.advance()
+    await h.tick()
+    const corn = h.planted.filter(p => p.key === 'thumbcorn').map(p => `${p.x},${p.y}`)
+    assert.ok(corn.length > 0)
+    assert.ok(!corn.includes('0,1'), 'a thumbcorn with nothing to do')
+})
+
+test('the ages in the save decide when the quick parent goes in', async () => {
+    const kinds = async (cronerice?: number) => {
+        const plot = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => [0, 0]))
+        if (cronerice) plot[2][2] = [3, cronerice]
+        // a level 1 farm has room for one of each
+        const h = fullPlotBoot({ level: 1, unlocked: [0, 1, 2], plot })
+        await h.A.store.ready('t')
+        assert.equal(h.A.garden.nextGoal(h.A.garden.state()).plant.key, 'gildmillet')
+        await h.tick()
+        return [...new Set(h.planted.map(p => String(p.key)))]
+    }
+    assert.deepEqual(await kinds(), ['cronerice'])
+    assert.deepEqual(await kinds(20), [])
+    assert.deepEqual(await kinds(54), ['thumbcorn'])
+})
+
+test('a layout outlasts a weed but not the loss of much of its ground', () => {
+    const { layout, stillFits } = boot({}).A.strategy.garden
+    const parents = ['cronerice', 'thumbcorn']
+    const grid = (width, height) =>
+        Array.from({ length: width * height }, (_, i) => ({
+            x: i % width,
+            y: Math.floor(i / width),
+            plant: null
+        }))
+    const keys = tiles => tiles.map(({ x, y }) => `${x},${y}`)
+    const plan = layout({ tiles: grid(6, 5), parents, prices: {}, budget: 1 })
+    const fits = open => stillFits({ ...plan, parents, open })
+    const open = keys(grid(6, 5))
+
+    assert.equal(fits(open), true)
+    const spots = open.filter(at => plan.roles[at] === null)
+    assert.ok(spots.every(weed => fits(open.filter(at => at !== weed))))
+    assert.equal(fits(open.filter(at => !spots.slice(0, 12).includes(at))), false)
+    assert.equal(fits(keys(grid(6, 6))), false, 'a farm level brings a new row')
+})
+
+test('a slow parent that no tile needs for now is left where it is', () => {
+    const { layout } = boot({}).A.strategy.garden
+    const tiles = (ticks: number) =>
+        [
+            [0, 'cronerice'],
+            [1, null],
+            [2, 'thumbcorn'],
+            [5, 'cronerice']
+        ].map(([x, plant]) => ({ x, y: 0, plant, ticks: plant === 'cronerice' ? ticks : 3 }))
+    const far = ticks =>
+        layout({ tiles: tiles(ticks), parents: ['cronerice', 'thumbcorn'], prices: {}, budget: 0 })
+            .roles['5,0']
+    assert.equal(far(73), 'cronerice')
+    assert.equal(far(3), null)
 })

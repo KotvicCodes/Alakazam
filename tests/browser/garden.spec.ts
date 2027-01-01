@@ -263,7 +263,7 @@ test('no seed is bought for the hunt while a buff makes it dearer', async ({
         Date.now = () => now() + 60000
     })
     await tick(game)
-    expect(await planted()).toBeGreaterThan(5)
+    expect(await planted()).toBeGreaterThan(0)
 })
 
 test('the ground is planted for the most mutations and kept clear for them', async ({
@@ -272,6 +272,16 @@ test('the ground is planted for the most mutations and kept clear for them', asy
     await hunt(game, ['bakerWheat', 'thumbcorn'])
     // the seeds are paid from the bank on the page, which climbs over a few frames
     await game.waitForFunction(() => Alakazam.live.readGlobals().cookies > 9e11)
+    await tick(game)
+    // the thumbcorn follows once the wheat is nearly grown
+    await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        for (const tile of garden.plot.flat()) if (tile[0]) tile[1] = 30
+        garden.buildPlot()
+        const now = Date.now
+        Date.now = () => now() + 60000
+    })
+    await publish(game)
     await tick(game)
     const plot = () =>
         game.evaluate(() => {
@@ -429,3 +439,89 @@ for (const open of [true, false]) {
         expect(await unlocked()).toBe(1)
     })
 }
+
+test('a slow parent is left to grow and the quick one is not bought before it can be used', async ({
+    game
+}: Record<string, any>) => {
+    await hunt(game, ['bakerWheat', 'thumbcorn', 'cronerice'])
+    const seen = await game.evaluate(async () => {
+        const garden = Game.Objects.Farm.minigame
+        const { cronerice, thumbcorn, meddleweed } = garden.plants
+        // nothing sprouts but the weeds below, so whatever goes missing was dug up
+        garden.getMuts = () => []
+        let seed = 7
+        Math.random = () => {
+            seed = (seed + 0x6d2b79f5) | 0
+            let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
+        const real = Date.now
+        let ahead = 0
+        Date.now = () => real() + ahead
+        const count = plant => garden.plot.flat().filter(tile => tile[0] === plant.id + 1).length
+        const seen = { dug: 0, early: 0, both: false }
+        for (let i = 0; i < 160 && !seen.both; i++) {
+            ahead += 60000
+            // a bank that keeps growing allows for a slightly better layout every so often
+            Game.cookies = Game.cookiesd = Game.cookiesPs * 3600 * (8 + i / 30)
+            garden.nextStep = 0
+            garden.logic()
+            // one weed at a time, on one free tile after the other
+            for (const tile of garden.plot.flat())
+                if (tile[0] === meddleweed.id + 1) tile[0] = tile[1] = 0
+            const free = garden.plot.flat().filter(tile => tile[0] === 0)
+            if (i > 2) free[i % free.length][0] = meddleweed.id + 1
+            garden.buildPlot()
+            garden.draw()
+            Game.Draw()
+            Game.WriteSave()
+            await Alakazam.registry.get('saveWatch').tick()
+            const before = count(cronerice)
+            await Alakazam.registry.get('garden').tick()
+            seen.dug += Math.max(0, before - count(cronerice))
+            const oldest = Math.max(
+                0,
+                ...garden.plot
+                    .flat()
+                    .filter(tile => tile[0] === cronerice.id + 1)
+                    .map(tile => tile[1])
+            )
+            if (count(thumbcorn) > 0 && oldest < 45) seen.early++
+            seen.both = count(thumbcorn) > 0 && oldest >= 45
+        }
+        return seen
+    })
+    expect(seen).toMatchObject({ dug: 0, early: 0, both: true })
+})
+
+test('the plant data is what the game has', async ({ game }: Record<string, any>) => {
+    await minigame(game, 'Farm')
+    const wrong = await game.evaluate(() => {
+        const garden = Game.Objects.Farm.minigame
+        const { PLANTS, GROWTH, MUTATIONS } = Alakazam.data.plants
+        const wrong = []
+        PLANTS.forEach((plant, id) => {
+            const real = garden.plantsById[id]
+            const grown = GROWTH[plant.key]
+            if (
+                real.key !== plant.key ||
+                real.cost !== plant.minutes ||
+                real.costM !== plant.least ||
+                real.mature !== grown.mature ||
+                Math.abs(real.ageTick + real.ageTickR / 2 - grown.ages) > 1e-9
+            )
+                wrong.push(plant.key)
+        })
+        for (const { target, parents, chance } of MUTATIONS) {
+            // a weed that comes up by itself is no mutation to the game
+            if (parents.length === 0) continue
+            const near = Object.fromEntries(Object.keys(garden.plants).map(key => [key, 0]))
+            for (const key of parents) near[key]++
+            const real = garden.getMuts(near, near).find(([key]) => key === target)
+            if (!real || Math.abs(real[1] * 100 - chance) > 1e-9) wrong.push(`${parents} > ${target}`)
+        }
+        return wrong
+    })
+    expect(wrong).toEqual([])
+})
