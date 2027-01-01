@@ -258,32 +258,36 @@ test('names are matched however the game capitalises them', () => {
     assert.ok(Number.isFinite(H.priority('Milkhelp® lactose intolerance relief tablets')))
 })
 
-test('permanent slot picks are kittens, strongest first', () => {
-    // the game's own tier order. The old list ran experts before specialists and
-    // stopped at analysts, so a save owning any of the four strongest was handed
-    // one from five tiers down, which was the first name it recognised.
-    const order = [
-        'kitten strategists',
-        'kitten admins',
-        'kitten executives',
-        'kitten analysts',
-        'kitten marketeers',
-        'kitten assistants to the regional manager',
-        'kitten consultants',
+//! Permanent slots
+
+const offer = names => names.map((name, i) => ({ name, price: 10 ** (20 - i) }))
+const pickName = (names, others = []) => S.slotPick(offer(names), others)?.name
+
+test('permanent slots take one kitten, the dearest other upgrade and the golden pair', () => {
+    // dearest first
+    const all = ['obey', 'kitten experts', 'fractoids', 'kitten managers', 'serendipity', 'lucky day']
+    const held = []
+    for (let i = 0; i < 6; i++) {
+        held.push(
+            pickName(
+                all.filter(name => !held.includes(name)),
+                held
+            )
+        )
+    }
+    assert.deepEqual(held, [
         'kitten experts',
-        'kitten specialists',
-        'kitten accountants',
-        'kitten managers',
-        'kitten overseers',
-        'kitten engineers',
-        'kitten workers',
-        'kitten helpers'
-    ]
-    assert.deepEqual(H.PERMANENT_PICKS.slice(0, order.length), order)
-    assert.ok(H.PERMANENT_PICKS.indexOf('kitten helpers') < H.PERMANENT_PICKS.indexOf('heavenly key'))
-    // Game.AssignPermanentSlot only lists the plain and cookie pools, so a
-    // heavenly upgrade can never be on offer
-    assert.equal(H.PERMANENT_PICKS.indexOf('kitten angels'), -1)
+        'obey',
+        'lucky day',
+        'serendipity',
+        'fractoids',
+        'kitten managers'
+    ])
+})
+
+test('a permanent slot never holds what only pays while the game is closed', () => {
+    assert.equal(pickName(['fortune #102', 'obey'], ['kitten experts']), 'obey')
+    assert.equal(pickName(['fortune #102']), undefined)
 })
 
 //! The planner module
@@ -900,18 +904,17 @@ test('a crate that refuses the purchase is dropped rather than clicked forever',
     assert.ok(rejects.length <= 1, `clicked a refusing crate ${rejects.length} times`)
 })
 
-test('a permanent slot is filled from the preference list', async () => {
+test('the first permanent slot takes a kitten', async () => {
     const state = await pump(
         ascender({
             chips: 1000,
             permanentChoices: [
-                { id: 90, name: 'Forwards from grandma' },
-                { id: 91, name: 'Kitten helpers' },
-                { id: 92, name: 'Plastic mouse' }
+                { id: 90, name: 'Forwards from grandma', price: 1000 },
+                { id: 91, name: 'Kitten helpers', price: 9e6 },
+                { id: 92, name: 'Plastic mouse', price: 9e7 }
             ]
         })
     )
-    // kittens outrank the mouse, and the grandma upgrade is not a candidate at all
     assert.equal(state.permanent, 'Kitten helpers')
 })
 
@@ -924,13 +927,15 @@ test('the shopping pass never loops on an owned permanent slot', async () => {
     // that spends nothing, never reports itself finished, and so never
     // reincarnates. Which is exactly what the run did.
     const state = await pump(
-        ascender({ chips: 1000, permanentChoices: [{ id: 91, name: 'Kitten helpers' }] })
+        ascender({
+            chips: 1000,
+            permanentChoices: [{ id: 91, name: 'Kitten helpers', price: 9e6 }]
+        })
     )
     assert.equal(state.permanent, 'Kitten helpers')
     // The slot is opened twice and no more: once when it is bought, and once by the
-    // reassignment pass that runs after shopping is finished, which finds nothing
-    // better on offer and cancels straight out. The bug this guards against is
-    // unbounded, so the count is what matters.
+    // pass over all slots that fills it. The bug this guards against is unbounded, so
+    // the count is what matters.
     const pickers = state.log.filter(l => l.indexOf('picker ') === 0)
     assert.equal(pickers.length, 2, `opened the slot picker ${pickers.length} times`)
     assert.equal(
@@ -974,34 +979,7 @@ test('the dearest kitten on offer takes the slot', async () => {
     assert.equal(state.permanent, 'Kitten admins')
 })
 
-test('a kitten the pick list has never heard of still wins on price', async () => {
-    // the list cannot stay ahead of the game; the price can
-    const state = await pump(
-        ascender({
-            chips: 1000,
-            permanentChoices: [
-                { id: 90, name: 'Kitten experts', price: 9e29 },
-                { id: 91, name: 'Kitten researchers', price: 9e53 }
-            ]
-        })
-    )
-    assert.equal(state.permanent, 'Kitten researchers')
-})
-
-test('with no prices to compare, the named order decides', async () => {
-    const state = await pump(
-        ascender({
-            chips: 1000,
-            permanentChoices: [
-                { id: 90, name: 'Kitten helpers' },
-                { id: 91, name: 'Kitten managers' }
-            ]
-        })
-    )
-    assert.equal(state.permanent, 'Kitten managers')
-})
-
-test('a permanent slot with nothing worth taking is left empty', async () => {
+test('a permanent slot stays empty while no price can be read', async () => {
     const state = await pump(
         ascender({ chips: 1000, permanentChoices: [{ id: 90, name: 'Forwards from grandma' }] })
     )
@@ -1400,7 +1378,7 @@ test('a permanent-slot scan spanning ticks retains the original holding guard', 
         }
     })
     const state = await pump(h, 12)
-    assert.deepEqual(Object.values(state.permanents).sort(), ['Kitten admins', 'Kitten strategists'])
+    assert.deepEqual(Object.values(state.permanents).sort(), ['Kitten strategists', 'Non-preferred 0'])
     assert.ok(state.log.includes('reincarnated'))
 })
 
@@ -1412,6 +1390,7 @@ test('a slot holding a weaker kitten is reassigned at the next ascension', async
             permanents: { 'Permanent upgrade slot I': 'Kitten helpers' },
             permanentSlots: [90, -1, -1, -1, -1],
             permanentChoices: [
+                { id: 90, name: 'Kitten helpers', price: 9e6 },
                 { id: 91, name: 'Kitten admins', price: 9e47 },
                 { id: 92, name: 'Kitten experts', price: 9e29 }
             ]
@@ -1433,12 +1412,73 @@ test('a slot already holding the best thing on the save is left alone', async ()
             permanentSlots: [91, -1, -1, -1, -1],
             permanentChoices: [
                 { id: 90, name: 'Kitten helpers', price: 9e6 },
+                { id: 91, name: 'Kitten admins', price: 9e47 },
                 { id: 92, name: 'Kitten experts', price: 9e29 }
             ]
         })
     )
     assert.equal(state.permanents['Permanent upgrade slot I'], 'Kitten admins')
     assert.ok(state.log.indexOf('reincarnated') !== -1)
+})
+
+const SLOTS = ['I', 'II', 'III', 'IV', 'V'].map((n, i) => ({
+    id: 5 + i,
+    name: 'Permanent upgrade slot ' + n,
+    cost: 100,
+    slot: true
+}))
+
+test('slots full of kittens keep the dearest one and take better upgrades', async () => {
+    const kittens = ['admins', 'executives', 'analysts', 'marketeers', 'experts'].map((k, i) => ({
+        id: 90 + i,
+        name: 'Kitten ' + k,
+        price: 10 ** (47 - i * 3)
+    }))
+    const state = await pump(
+        ascender({
+            heavenly: SLOTS,
+            heavenlyBought: SLOTS.map(slot => slot.name),
+            chips: 0,
+            permanents: Object.fromEntries(SLOTS.map((slot, i) => [slot.name, kittens[i].name])),
+            permanentSlots: kittens.map(k => k.id),
+            permanentChoices: [
+                ...kittens,
+                { id: 80, name: 'Obey', price: 9e40 },
+                { id: 81, name: 'Fractoids', price: 9e39 },
+                { id: 82, name: 'Lucky day', price: 7e8 },
+                { id: 83, name: 'Serendipity', price: 7e10 },
+                { id: 84, name: 'Forwards from grandma', price: 1000 }
+            ]
+        })
+    )
+    assert.deepEqual(Object.values(state.permanents).sort(), [
+        'Fractoids',
+        'Kitten admins',
+        'Lucky day',
+        'Obey',
+        'Serendipity'
+    ])
+    assert.ok(state.log.includes('reincarnated'))
+})
+
+test('the slots are reached behind a tree too big to name in one go', async () => {
+    // a hover takes 90 ms, and the pass over the slots used to end after 8 seconds
+    const tree = Array.from({ length: 95 }, (_, i) => ({
+        id: 200 + i,
+        name: 'Heavenly filler ' + i,
+        cost: 1
+    }))
+    const heavenly = [...tree, SLOTS[0]]
+    const state = await pump(
+        ascender({
+            heavenly,
+            heavenlyBought: heavenly.map(upgrade => upgrade.name),
+            chips: 0,
+            permanentChoices: [{ id: 91, name: 'Kitten admins', price: 9e47 }]
+        })
+    )
+    assert.equal(state.permanents['Permanent upgrade slot I'], 'Kitten admins')
+    assert.ok(state.log.includes('reincarnated'))
 })
 
 test('an ordinary owned upgrade is never clicked while looking for slots', async () => {
@@ -1455,8 +1495,7 @@ test('an ordinary owned upgrade is never clicked while looking for slots', async
     assert.ok(state.log.indexOf('RECLICK Permanent upgrade slot I') !== -1)
 })
 
-test('a slot holding something unrecognised is left exactly as it is', async () => {
-    // an upgrade this version has never heard of is likelier to be newer than worse
+test('a slot stays as it is while the price of what it holds cannot be read', async () => {
     const state = await pump(
         ascender({
             ...OWNED_SLOT,
@@ -1467,7 +1506,7 @@ test('a slot holding something unrecognised is left exactly as it is', async () 
         })
     )
     assert.equal(state.permanents['Permanent upgrade slot I'], 'Kitten quantum theorists')
-    assert.equal(state.log.indexOf('RECLICK Permanent upgrade slot I'), -1, 'not even opened')
+    assert.ok(state.log.includes('reincarnated'))
 })
 
 test('an owned slot the save calls empty is filled rather than skipped', async () => {

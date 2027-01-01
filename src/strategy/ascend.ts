@@ -180,6 +180,39 @@ export const api = (function () {
         }
     }
 
+    //! Permanent slots
+    // A slot saves the time until its upgrade could be bought again, so what a run buys
+    // last is worth the most. That is the dearest kitten and the dearest other upgrade.
+    // Cheaper kittens are soon bought again. Lucky day and Serendipity are the exception:
+    // they are cheap, but each doubles the golden cookies from the first minute.
+    const KITTEN = /^kitten /i
+    const GOLDEN = ['lucky day', 'serendipity']
+
+    // dear, but it only pays while the game is closed
+    const USELESS = ['fortune #102']
+
+    //* slotPick
+    // The best of `choices` ({ name, price }, with the slot's current upgrade among them)
+    // for one slot, given the names in the other slots. Names are normalised. Null if no
+    // price could be read.
+    function slotPick(choices, others: string[]) {
+        const other = name => !KITTEN.test(name) && !GOLDEN.includes(name)
+        const usable = choices.filter(c => c.price > 0 && !USELESS.includes(c.name))
+        const dearest = test =>
+            usable
+                .filter(c => test(c.name))
+                .reduce((best, c) => (best && best.price >= c.price ? best : c), null)
+
+        return (
+            (!others.some(name => KITTEN.test(name)) && dearest(name => KITTEN.test(name))) ||
+            (!others.some(other) && dearest(other)) ||
+            usable.find(c => c.name === GOLDEN[0]) ||
+            usable.find(c => c.name === GOLDEN[1]) ||
+            dearest(other) ||
+            dearest(() => true)
+        )
+    }
+
     function number(value) {
         return Number.isFinite(value) ? value : 0
     }
@@ -187,6 +220,7 @@ export const api = (function () {
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     window.Alakazam.strategy = window.Alakazam.strategy || ({} as typeof window.Alakazam.strategy)
     return {
+        slotPick,
         prestigeFor,
         cookiesFor,
         projected,

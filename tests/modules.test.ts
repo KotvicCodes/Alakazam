@@ -909,17 +909,21 @@ test('market upgrades the office & hires brokers when affordable and skips them 
         rawCps = 50,
         tooltipCost = null,
         officeClass = '',
-        brokerClass = ''
+        brokerClass = '',
+        drawn = true,
+        ...saved
     }: Record<string, any> = {}) {
         const h = boot({
             save: fx.save({
                 rawCps,
                 levels: { 5: 1 },
                 amounts: { 5: 20 },
-                minigames: { 5: fx.market({ officeLevel: 1, brokers: 2 }) }
+                minigames: { 5: fx.market({ officeLevel: 1, brokers: 2 }) },
+                ...saved
             }).raw,
             game: { bank, cps }
         })
+        if (drawn) h.game.doc.getElementById('row5').classList.add('onMinigame')
         const office = new El('div', { id: 'bankOfficeUpgrade', class: officeClass })
         const brokers = new El('div', { id: 'bankBrokers' })
         const broker = new El('div', { id: 'bankBrokersBuy', class: brokerClass })
@@ -975,6 +979,16 @@ test('market upgrades the office & hires brokers when affordable and skips them 
     })
     await staleTooltip.A.registry.get('market').tick()
     assert.deepEqual(staleTooltip.game.state.log, [])
+
+    // with the panel closed the marks are old and the save decides, once per save
+    const closed = { drawn: false, officeClass: 'bankButtonOff', brokerClass: 'bankButtonOff' }
+    const due = officeBoot({ ...closed, levels: { 0: 4, 5: 1 }, amounts: { 0: 200, 1: 30, 5: 20 } })
+    await due.A.registry.get('market').tick()
+    await due.A.registry.get('market').tick()
+    assert.deepEqual(due.game.state.log, ['upgraded office', 'hired broker'])
+    const short = officeBoot({ ...closed, levels: { 0: 4, 5: 1 }, amounts: { 0: 199, 1: 20, 5: 20 } })
+    await short.A.registry.get('market').tick()
+    assert.deepEqual(short.game.state.log, [])
 })
 
 //! Scheduler

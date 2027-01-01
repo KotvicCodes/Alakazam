@@ -299,6 +299,16 @@ export const api = (function () {
         return out
     }
 
+    //* permanentHeld
+    // what the slot being assigned already holds, or null while it is empty
+    function permanentHeld() {
+        const prompt = el(PROMPTS.permanent)
+        const wrap = prompt?.querySelector<HTMLElement>('#upgradeToSlotWrap')
+        const node = wrap?.querySelector<HTMLElement>('.crate.upgrade')
+        if (!node || wrap.style.display === 'none') return null
+        return { id: node.getAttribute('data-id'), element: node }
+    }
+
     function pickPermanent(choice, ctx = window.Alakazam.safety.context('ascend')) {
         if (!choice || !choice.element) return false
         ctx.input('simulateClick', choice.element)
@@ -332,6 +342,7 @@ export const api = (function () {
         buy,
         ownedCrates,
         permanentChoices,
+        permanentHeld,
         pickPermanent,
         reincarnate,
         PROMPTS

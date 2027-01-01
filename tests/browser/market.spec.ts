@@ -172,3 +172,60 @@ for (const [why, hide] of <[string, string][]>[
         expect(await pass()).toEqual([200, 0])
     })
 }
+
+for (const [why, hide] of <[string, string][]>[
+    ['the panel is open', ''],
+    ['the panel is closed', 'Game.Objects.Bank.switchMinigame(false)'],
+    ['a menu is open', "Game.ShowMenu('stats')"]
+]) {
+    test(`offices, brokers and loans work while ${why}`, async ({ game }: Record<string, any>) => {
+        await minigame(game, 'Bank')
+        await game.evaluate(() => {
+            Game.cookies = Game.cookiesEarned = 1e8
+            Object.assign(Game.Objects.Cursor, { amount: 99, level: 2 })
+            Object.assign(Game.Objects.Grandma, { amount: 0, highest: 0, level: 0 })
+        })
+        // the page is drawn once with nothing on offer
+        await game.waitForFunction(() => {
+            const marks = ['bankOfficeUpgrade', 'bankBrokersBuy'].map(id => document.getElementById(id))
+            return marks.every(node => node.classList.contains('bankButtonOff'))
+        })
+        await game.evaluate(hide => (0, eval)(hide), hide)
+        const pass = async () => {
+            await publish(game)
+            await game.waitForFunction(() => Alakazam.live.readGlobals().cookies > 7e7)
+            // long enough for the marks to be drawn again if they are going to be
+            await game.waitForTimeout(700)
+            return game.evaluate(async () => {
+                const market = Game.Objects.Bank.minigame
+                const lease = Alakazam.transactions.acquire('marketTrading')
+                Alakazam.market.upgradeOffice(lease)
+                await Alakazam.market.hireBroker(lease)
+                lease.release()
+                return [market.officeLevel, market.brokers, Alakazam.act.loans.available()]
+            })
+        }
+        await game.evaluate(() => {
+            Alakazam.store.setSetting('enabled', true)
+            Alakazam.store.setSetting('marketTrading', true)
+        })
+        expect(await pass()).toEqual([0, 0, []])
+        await game.evaluate(() => {
+            Game.Objects.Cursor.amount = 100
+            Game.Objects.Grandma.highest = 5
+        })
+        expect(await pass()).toEqual([1, 1, []])
+        // one broker is all that five grandmas allow, and the next office costs 200
+        expect(await pass()).toEqual([1, 1, []])
+        await game.evaluate(() => (Game.Objects.Bank.minigame.officeLevel = 4))
+        expect(await pass()).toEqual([4, 1, [1, 2]])
+        await game.evaluate(() => (Game.Objects.Bank.minigame.officeLevel = 5))
+        expect(await pass()).toEqual([5, 1, [1, 2, 3]])
+        await game.evaluate(() => Game.Objects.Bank.minigame.takeLoan(1))
+        await game.waitForFunction(async () => {
+            await Alakazam.registry.get('buffs').tick()
+            return Alakazam.buffs.named(/^loan 1$/i).length === 1
+        })
+        expect(await pass()).toEqual([5, 1, [2, 3]])
+    })
+}

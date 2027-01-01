@@ -207,6 +207,21 @@ export const api = (function () {
         return { canvas: document.getElementById('backgroundLeftCanvas'), elements: [] }
     }
 
+    //! Minigames
+
+    //* minigameDrawn
+    // The game writes a minigame's page only while it draws it: with its panel open and
+    // unmuted, and no menu over it. Otherwise prices, stock, bars and the marks on buttons
+    // all still say whatever they said then.
+    function minigameDrawn(building) {
+        const row = document.getElementById('row' + building)
+        return (
+            !!row?.classList.contains('onMinigame') &&
+            !row.classList.contains('muted') &&
+            !document.getElementById('game')?.classList.contains('onMenu')
+        )
+    }
+
     //! snapshot
     // one cheap pass over everything live. safe to call as often as you like.
     function snapshot() {
@@ -232,6 +247,7 @@ export const api = (function () {
         readBuffs,
         hasProductionBuff,
         readWrinklers,
+        minigameDrawn,
         crateKey
     }
 })()

@@ -329,17 +329,6 @@ export const api = (function () {
             .toLowerCase()
     }
 
-    //* KITTEN
-    // A permanent slot should hold the dearest kitten the player owns, and which
-    // one that is depends on how far the save has come. Rather than keep a list in
-    // step with the game, the picker matches on this and compares the prices the
-    // crates' own tooltips report: kitten tiers are three orders of magnitude
-    // apart, so dearest is unambiguous and stays right when Orteil adds another.
-    //
-    // The list below is still the tie-break and the fallback, in case a price
-    // cannot be read.
-    const KITTEN = /^kitten /i
-
     //* SLOT_NAMES
     // The five permanent slots, in the order the game names them. Every one of them
     // reopens its picker when its crate is clicked, owned or not, which is what makes
@@ -352,71 +341,15 @@ export const api = (function () {
         'Permanent upgrade slot V'
     ].map(normalise)
 
-    //* PERMANENT_PICKS
-    // What to put in a permanent upgrade slot, best first. A permanent slot keeps
-    // one upgrade across ascensions, so it is worth the strongest thing that would
-    // otherwise have to be re-earned every run.
-    //
-    // Kittens top the list because they scale with milk, milk scales with
-    // achievements, and achievements are the one thing ascension never takes away:
-    // a kitten is therefore worth strictly more in every future run than it was in
-    // this one. Below them are the click multipliers, which a run cannot buy early.
-    //
-    // The kittens are in the game's own tier order, dearest first, which the old
-    // list was not: it ran experts before specialists and analysts before
-    // marketeers, and it stopped at analysts. The four strongest of all were
-    // missing outright, so a save that owned Kitten admins was handed Kitten
-    // specialists, five tiers weaker, because that was the first entry it
-    // recognised. Kitten angels has gone: it is a heavenly upgrade, and
-    // Game.AssignPermanentSlot only ever lists the plain and cookie pools, so it
-    // could never have been on offer.
-    const PERMANENT_PICKS = [
-        'Kitten strategists',
-        'Kitten admins',
-        'Kitten executives',
-        'Kitten analysts',
-        'Kitten marketeers',
-        'Kitten assistants to the regional manager',
-        'Kitten consultants',
-        'Kitten experts',
-        'Kitten specialists',
-        'Kitten accountants',
-        'Kitten managers',
-        'Kitten overseers',
-        'Kitten engineers',
-        'Kitten workers',
-        'Kitten helpers',
-        'Heavenly key',
-        'Lucky day',
-        'Serendipity',
-        'Get lucky',
-        'Plastic mouse',
-        'Iron mouse',
-        'Titanium mouse',
-        'Adamantium mouse'
-    ].map(normalise)
-
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)
     window.Alakazam.data = window.Alakazam.data || ({} as typeof window.Alakazam.data)
-    //* permanentRank
-    // where a name sits in PERMANENT_PICKS, lower being better, and Infinity for
-    // anything the list does not know. Used to compare what a slot is holding against
-    // what is on offer, since the game never lists a slot's current occupant.
-    function permanentRank(name) {
-        const at = PERMANENT_PICKS.indexOf(normalise(name))
-        return at === -1 ? Infinity : at
-    }
-
     return {
         PLAN,
         ORDER,
         COST,
         CUMULATIVE,
-        PERMANENT_PICKS,
         SLOT_NAMES,
-        KITTEN,
         priority,
-        permanentRank,
         normalise
     }
 })()

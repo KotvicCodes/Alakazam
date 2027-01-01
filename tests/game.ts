@@ -469,6 +469,18 @@ function build(opts: Record<string, any> = {}) {
                 ['Cancel', () => drawTree()]
             ],
             inner => {
+                const current = state.permanents[slot.name]
+                const wrap = new El('div', { id: 'upgradeToSlotWrap' })
+                wrap.style.display = current ? 'block' : 'none'
+                // the game draws some crate in there even while the slot is empty
+                const held = (opts.permanentChoices || []).find(c => c.name === current) || { id: 0 }
+                const heldCrate = new El('div', { id: 'upgradeToSlot', class: 'crate upgrade' })
+                heldCrate.setAttribute('data-id', String(held.id))
+                heldCrate.addEventListener('mouseover', () =>
+                    setTooltip(current, fmt(held.price || 0), current)
+                )
+                wrap.append(heldCrate)
+                inner.append(wrap)
                 const slotted = Object.keys(state.permanents).map(k => state.permanents[k])
                 ;(opts.permanentChoices || [])
                     .filter(c => slotted.indexOf(c.name) === -1)
@@ -874,6 +886,8 @@ function build(opts: Record<string, any> = {}) {
     const levelBadges = []
     BUILDINGS.forEach((b, i) => {
         const row = new El('div', { class: 'row', id: 'row' + i })
+        // the loan buttons below are as the bank draws them, which takes an open panel
+        if (b[0] === 'Bank' && opts.officeLevel) row.classList.add('onMinigame')
         const badge = new El('div', { id: 'productLevel' + i, class: 'productButton productLevel' })
         if (opts.levels) badge.innerText = 'lvl ' + state.levels[i]
         const spend = () => {

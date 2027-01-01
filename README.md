@@ -337,22 +337,19 @@ chains pay out of the bank link by link.
 - **Stock market** — the save records each good's hidden trend and momentum outright,
   so Alakazam holds what climbs and sells what falls. How fast a good has to climb
   depends on the overhead, which brokers lower. A pass puts at most half of the bank
-  into stock. With the panel closed it trades on the save, once per autosave. Switch trading off and it keeps reporting the signals
-  without touching your money.
+  into stock. With the panel closed it trades on the save, once per autosave, and
+  offices, brokers and the loans before an ascension work then too. Switch trading
+  off and it keeps reporting the signals without touching your money.
 - **Ascension** — follows the wiki's ascension guide: the next prestige target
   above where the save already stands, then a fixed shopping order through the
   heavenly tree. It never
   leaves in the middle of a boost, because the cookies a running frenzy would have
   made count toward prestige and pulling the lever early throws them away.
-- **Permanent upgrade slots** — reassigned at every ascension rather than filled
-  once and forgotten. A slot is worth revisiting because the best thing to put in
-  one moves with the save: kittens scale with milk, milk scales with achievements,
-  and achievements are the one thing an ascension never takes away. It reads what
-  each slot is already holding before it opens the picker, because the game never
-  offers a slot its own occupant, and taking the best of what is left would quietly
-  swap the strongest kitten out for the second strongest. The comparison uses a
-  fixed preference ranking, not a computed milk/CpS model; unknown occupants are
-  left alone. Reassignment is a bounded pass after heavenly shopping.
+- **Permanent upgrade slots**: reassigned at every ascension rather than filled
+  once and forgotten. A slot saves the time until its upgrade could be bought again,
+  so the slots hold the dearest kitten and the dearest other upgrade, then Lucky day
+  and Serendipity, which double golden cookies from the start. A fifth slot takes the
+  next dearest upgrade that is no kitten: cheaper kittens are soon bought again.
 - **Loans** — the bank's three loans are a bad deal in an ordinary run and close
   to free immediately before an ascension, because the penalty belongs to the run
   and the run is about to end. All three are taken, the forty second one last, and
