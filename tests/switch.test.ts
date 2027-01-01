@@ -97,7 +97,8 @@ async function combo(at, { opts = {}, prepare = (_h, _button) => {} }: Record<st
         present = buffs
         await h.A.registry.get('goldenSwitch').tick()
         now += 500
-        cookies += rate / 2
+        // a function when it depends on what the module just did
+        cookies += (typeof rate === 'function' ? rate() : rate) / 2
     }
     return button.events.filter(type => type === 'click').length
 }
@@ -111,6 +112,34 @@ test('a combo whose Frenzy is about to end does not pay for the switch', async (
     const ending = tick =>
         tick < 5 ? { buffs: [clicks(), frenzy(0.97)], rate } : { buffs: [clicks()], rate: rate / 7 }
     assert.equal(await combo(ending), 0)
+})
+
+test('a purchase that lands while a combo is measured does not talk it down', async () => {
+    let h = null
+    const presses = await combo(
+        tick => {
+            // the last purchase hides most of the first sample, and buying goes on as soon
+            // as the bank is not spoken for
+            const spending = () => tick === 0 || !h.A.goldenSwitch.claiming()
+            return { buffs: [clicks()], rate: () => (spending() ? 2000 : 20000) }
+        },
+        { prepare: booted => (h = booted) }
+    )
+    assert.ok(presses > 0)
+})
+
+test('a combo that is worth too little gives the bank back', async () => {
+    let h = null
+    const held = []
+    await combo(
+        () => {
+            held.push(h.A.goldenSwitch.claiming())
+            return { buffs: [clicks()], rate: 2000 }
+        },
+        { prepare: booted => (h = booted) }
+    )
+    // six ticks make the five samples it takes to be sure
+    assert.deepEqual(held, [false, ...Array(5).fill(true), ...Array(6).fill(false)])
 })
 
 test('nothing is paid while a buff could be anything', async () => {

@@ -2,7 +2,8 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const { boot } = require('./harness')
 
-const { signalFor, orderFor, overheadOf, capacityOf } = boot({}).A.strategy.market
+const { signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } = boot({}).A.strategy
+    .market
 
 const [STABLE, SLOW_RISE, SLOW_FALL, FAST_RISE, FAST_FALL, CHAOTIC] = [0, 1, 2, 3, 4, 5]
 
@@ -42,4 +43,13 @@ test('a warehouse of a building that was never owned holds nothing', () => {
     assert.equal(capacityOf({ highest: 0, level: 3 }, 4), 0)
     assert.equal(capacityOf({ highest: 101, level: 2 }, 1), 146)
     assert.equal(capacityOf({ highest: 101, level: 0 }, 5), 402)
+})
+
+test('offices & brokers are due as the game has it', () => {
+    assert.equal(officeDue({ amount: 100, level: 2 }, 0), true)
+    assert.equal(officeDue({ amount: 99, level: 2 }, 0), false)
+    assert.equal(officeDue({ amount: 900, level: 3 }, 1), false)
+    assert.equal(officeDue({ amount: 900, level: 20 }, 5), false)
+    assert.equal(brokersAllowed({ highest: 0, level: 0 }), 0)
+    assert.equal(brokersAllowed({ highest: 31, level: 2 }), 6)
 })

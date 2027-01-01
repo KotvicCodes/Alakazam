@@ -76,9 +76,12 @@ export const api = (function () {
     //* rateOf
     // Income per second out of how the bank moved lately. The counter on the page runs
     // up to a lump sum over a few frames, so a Lucky can lift two samples far above the
-    // rest, and anything bought lowers one. The third best is neither.
+    // rest, and anything bought lowers one. The third best is neither, once there are as
+    // many as this. Before that it may be the one that was lowered.
+    const SAMPLES = 5
+
     function rateOf(samples) {
-        const recent = samples.slice(-5)
+        const recent = samples.slice(-SAMPLES)
         return recent.length < 3 ? 0 : Math.max(0, recent.sort((a, b) => b - a)[2])
     }
 
@@ -92,6 +95,6 @@ export const api = (function () {
         return { gain, cost, worth: cost > 0 && gain >= MARGIN * cost }
     }
 
-    return { OFF, ON, PRICE_S, bonusOf, secondsLeft, rateOf, weigh }
+    return { OFF, ON, PRICE_S, SAMPLES, bonusOf, secondsLeft, rateOf, weigh }
 })()
 window.Alakazam.strategy.goldenSwitch = api
