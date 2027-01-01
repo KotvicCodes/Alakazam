@@ -7,7 +7,7 @@ export const api = (function () {
     // fast the bank is actually filling: that has every multiplier in it already.
 
     const { save, live, store, registry, buffs, income, transactions } = window.Alakazam
-    const { OFF, ON, PRICE_S, bonusOf, secondsLeft, rateOf, weigh } =
+    const { OFF, ON, PRICE_S, SAMPLES, bonusOf, secondsLeft, rateOf, weigh } =
         window.Alakazam.strategy.goldenSwitch
 
     const INTERVAL_MS = 500
@@ -211,7 +211,10 @@ export const api = (function () {
         if (under === null) return
         sample(Date.now(), live.readGlobals().cookies, under)
         const worth = pays()
-        claimedUntil = worth || rateOf(samples) === 0 ? Date.now() + CLAIM_MS : 0
+        // Letting go of the bank is final: whatever is bought then hides how fast it fills.
+        // So a purchase that was still on its way in must not be what decides that.
+        const unsure = samples.length < SAMPLES || rateOf(samples) === 0
+        claimedUntil = worth || unsure ? Date.now() + CLAIM_MS : 0
         if (!worth || !(await flip(OFF, ON))) return
         claimedUntil = 0
         uses++
