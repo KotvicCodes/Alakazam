@@ -10,21 +10,33 @@ export const api = (function () {
     // penalty is the one that gets paid.
 
     const { simulateClick } = window.Alakazam.input
-    const { LOANS, byId } = window.Alakazam.data.loans
+    const { LOANS, byId, buffPattern, interestPattern } = window.Alakazam.data.loans
+
+    const BANK = 5
 
     //* offered
-    // Whether a loan slot is on screen and can be taken right now.
+    // Whether a loan slot has been unlocked and can be taken right now.
     //
     // The game gates the buttons three ways and all three have to be checked. The
     // slot is hidden with an inline display:none below the office level that
     // unlocks it; the button carries `bankButtonOff` while that loan is already
     // running or still in its interest phase; and none of it exists at all until
     // the Bank's minigame has been unlocked with a sugar lump.
+    //
+    // Both marks are only kept up to date while the market is drawn. Otherwise the save
+    // knows the office and the buffs say what is running. The office has to be checked:
+    // a hidden slot still hands out its loan when it is clicked.
     function offered(id) {
         const loan = byId(id)
         if (!loan) return false
         const el = document.getElementById(loan.selector)
         if (!el) return false
+        const { live, save, buffs } = window.Alakazam
+        if (!live.minigameDrawn(BANK)) {
+            const market = save.minigame('market')
+            if (!market || market.officeLevel < loan.officeLevel) return false
+            return ![buffPattern(id), interestPattern(id)].some(p => buffs.named(p).length > 0)
+        }
         if (el.style && el.style.display === 'none') return false
         if (el.classList && el.classList.contains('bankButtonOff')) return false
         return true

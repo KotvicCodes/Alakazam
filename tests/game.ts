@@ -874,6 +874,8 @@ function build(opts: Record<string, any> = {}) {
     const levelBadges = []
     BUILDINGS.forEach((b, i) => {
         const row = new El('div', { class: 'row', id: 'row' + i })
+        // the loan buttons below are as the bank draws them, which takes an open panel
+        if (b[0] === 'Bank' && opts.officeLevel) row.classList.add('onMinigame')
         const badge = new El('div', { id: 'productLevel' + i, class: 'productButton productLevel' })
         if (opts.levels) badge.innerText = 'lvl ' + state.levels[i]
         const spend = () => {
