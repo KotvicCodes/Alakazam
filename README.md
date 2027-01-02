@@ -337,8 +337,10 @@ chains pay out of the bank link by link.
   combo, such as Sugar blessing, do not hold them off. One conjured by a spell cast
   from here is judged on what it is known to hold.
 - **Stock market** — the save records each good's hidden trend and momentum outright,
-  so Alakazam holds what climbs and sells what falls. How fast a good has to climb
-  depends on the overhead, which brokers lower. A pass puts at most half of the bank
+  so Alakazam works out how far a good still has to climb from those and from how far
+  its price is from where it rests. It buys what will earn back more than the overhead,
+  which brokers lower, and sells what is about to fall. The best return per cookie goes
+  first. A pass puts at most half of the bank
   into stock. With the panel closed it trades on the save, once per autosave, and
   offices, brokers and the loans before an ascension work then too. Switch trading
   off and it keeps reporting the signals without touching your money.

@@ -2,28 +2,50 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const { boot } = require('./harness')
 
-const { signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } = boot({}).A.strategy
-    .market
+const { signalFor, promise, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } = boot({}).A
+    .strategy.market
 
 const [STABLE, SLOW_RISE, SLOW_FALL, FAST_RISE, FAST_FALL, CHAOTIC] = [0, 1, 2, 3, 4, 5]
 
-test('a good is bought while it climbs and sold once it falls', () => {
-    const at = (mode, delta, stock = 10) => signalFor({ mode, delta, stock }, 0.05)
+const good = (mode, delta, value = 50, extra = {}) => ({
+    mode,
+    delta,
+    value,
+    resting: 50,
+    stock: 10,
+    ...extra
+})
+
+test('a good is bought while it has a way to climb and sold once it falls', () => {
+    const at = (mode, delta, value?, extra?) => signalFor(good(mode, delta, value, extra), 0.05)
     assert.equal(at(FAST_RISE, 0), 'strong buy')
-    assert.equal(at(FAST_FALL, 5), 'strong sell')
-    for (const mode of [STABLE, SLOW_RISE, CHAOTIC]) assert.equal(at(mode, 0.5), 'buy')
-    assert.equal(at(SLOW_FALL, 0.5), 'hold', 'a climb that is about to end')
+    assert.equal(at(FAST_FALL, 0), 'strong sell')
+    for (const mode of [STABLE, SLOW_RISE, CHAOTIC]) assert.equal(at(mode, 0.6), 'buy')
     for (const mode of [STABLE, SLOW_FALL, CHAOTIC]) assert.equal(at(mode, -0.6), 'sell')
-    assert.equal(at(SLOW_RISE, -0.6), 'hold', 'a dip that is about to end')
-    assert.equal(at(STABLE, -0.6, 0), 'hold', 'nothing to sell')
+    assert.equal(at(SLOW_RISE, -0.5), 'hold', 'a dip that is about to end')
+    assert.equal(at(STABLE, -0.6, 50, { stock: 0 }), 'hold', 'nothing to sell')
     assert.equal(at(STABLE, -0.2), 'hold')
+    assert.equal(at(STABLE, 2, NaN), 'hold', 'no price to go by')
+})
+
+test('the price decides as much as the momentum does', () => {
+    const at = value => signalFor(good(SLOW_RISE, 0.4, value), overheadOf(0))
+    assert.equal(at(8), 'strong buy', 'far below where it rests')
+    assert.equal(at(50), 'hold', 'it would not earn the overhead back')
+    assert.equal(at(120), 'sell', 'far above, and about to come down')
 })
 
 test('small climbs are left alone until brokers have lowered the overhead', () => {
-    const good = { mode: STABLE, delta: 0.5, stock: 0 }
+    const climbing = good(STABLE, 0.8)
     assert.equal(overheadOf(0), 0.2)
-    assert.equal(signalFor(good, overheadOf(0)), 'hold')
-    assert.equal(signalFor(good, overheadOf(30)), 'buy')
+    assert.equal(signalFor(climbing, overheadOf(0)), 'hold')
+    assert.equal(signalFor(climbing, overheadOf(30)), 'buy')
+})
+
+test('a cheap good promises more per cookie than a dear one', () => {
+    const cheap = promise(good(FAST_RISE, 1, 10, { resting: 10 }), 0.1)
+    const dear = promise(good(FAST_RISE, 1, 100, { resting: 100 }), 0.1)
+    assert.ok(cheap > 5 * dear && dear > 0)
 })
 
 test('an order fills the warehouse when it can and never exceeds the budget', () => {

@@ -17,7 +17,7 @@ export const api = (function () {
 
     const { simulateClick, hoverOn, hoverOff } = window.Alakazam.safety.input('market')
     const { save, store, registry } = window.Alakazam
-    const { signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } =
+    const { signalFor, promise, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } =
         window.Alakazam.strategy.market
 
     const INTERVAL_MS = 15000
@@ -97,13 +97,17 @@ export const api = (function () {
         const live = drawn()
         const goods = market.goods.map(good => {
             const stock = live ? holdings(good.id) : NaN
-            const current = { ...good, stock: Number.isFinite(stock) ? stock : good.stock }
+            const current = {
+                ...good,
+                stock: Number.isFinite(stock) ? stock : good.stock,
+                resting: restingValue(good.id, bank.level)
+            }
             return {
                 ...current,
                 name: GOODS[good.id] || `good ${good.id}`,
                 modeName: MODES[good.mode] || 'unknown',
-                resting: restingValue(good.id, bank.level),
-                signal: signalFor(current, overhead)
+                signal: signalFor(current, overhead),
+                promise: promise(current, overhead)
             }
         })
 
@@ -279,13 +283,8 @@ export const api = (function () {
         const sells = s.goods
             .filter(g => /sell/.test(g.signal))
             .sort((a, b) => (a.signal === 'strong sell' ? 0 : 1) - (b.signal === 'strong sell' ? 0 : 1))
-        const buys = s.goods
-            .filter(g => /buy/.test(g.signal))
-            .sort(
-                (a, b) =>
-                    (a.signal === 'strong buy' ? 0 : 1) - (b.signal === 'strong buy' ? 0 : 1) ||
-                    a.value / a.resting - b.value / b.resting
-            )
+        // what earns the most per cookie goes first
+        const buys = s.goods.filter(g => /buy/.test(g.signal)).sort((a, b) => b.promise - a.promise)
         let refusals = 0
         let traded = false
         let budget = null

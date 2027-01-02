@@ -2,30 +2,41 @@
 // share one scope, so bare top-level declarations across files would collide
 export const api = (function () {
     //! When To Trade
-    // Pure functions over what the save says about a good. Every good has a hidden mode
-    // and a momentum, and the momentum is most of what the price does next: it is added
-    // to the price every minute and fades by about 3%.
+    // Pure functions over what the save says about a good: its price, its hidden mode and
+    // its momentum, which is added to the price every minute and fades by about 3%.
     //
-    // So a good is held while it is climbing and sold once it falls, whatever it costs.
-    // Prices used to be compared with their resting value first, but the pull towards it
-    // is only 1% a minute, and waiting for a cheap good that also climbs left most
-    // warehouses empty most of the time.
+    // What a good still has to climb depends on all three, and on how far it is from the
+    // price it rests at, since it is drawn back there by 1% a minute. Dear goods hardly
+    // climb any further, whatever their momentum says, and the overhead on them is the
+    // largest. Cheap ones have little way to fall.
 
-    const FAST_RISE = 3
+    // Dollars a good gains on average from here until it is time to sell. Fitted to
+    // 300,000 minutes of the game's own price rules, rounded, and checked on a million
+    // others: 2.3 times what the momentum alone brings in without brokers, 1.3 times with
+    // sixty. A policy worked out for every state there is earns about a tenth more. tests/browser/market.spec.ts checks the
+    // rule against the game.
     const FAST_FALL = 4
-    const SLOW_RISE = 1
-    const SLOW_FALL = 2
+    const BY_MODE = [1, 2.5, -2, 30, -34, 1]
+    const PER_MOMENTUM = 12.5
+    const PER_DOLLAR = 0.24
 
-    // The momentum a good needs before it is worth buying. A trade gives up the overhead,
-    // so a market without brokers has to leave the small climbs alone: buying at 0.35
-    // earns three times as much with twenty brokers and loses a third with none. The
-    // optimum is flat, so round numbers do. tests/browser/market.spec.ts checks the rule
-    // against the game's own prices.
-    const BUY_BASE = 0.2
-    const BUY_PER_OVERHEAD = 4
+    // a turn has to promise this much before it is acted on, as most small ones turn back
+    const MARGIN = 4.5
 
-    // and the one at which it is let go. Small dips turn around often enough.
-    const SELL_BELOW = -0.5
+    // what has to come of an order, as a share of its cost, for it to go first
+    const STRONG = 0.5
+
+    //* climb
+    function climb({ mode, delta, value, resting }: Record<string, any>) {
+        return (BY_MODE[mode] ?? 0) + PER_MOMENTUM * delta + PER_DOLLAR * (resting - value)
+    }
+
+    //* promise
+    // what an order is expected to gain, as a share of what it costs
+    function promise(good: Record<string, any>, overhead) {
+        const share = (climb(good) - overhead * good.value) / (good.value * (1 + overhead))
+        return Number.isFinite(share) ? share : 0
+    }
 
     // each broker takes 5% off the 20% overhead, multiplicatively
     function overheadOf(brokers) {
@@ -33,12 +44,14 @@ export const api = (function () {
     }
 
     //* signalFor
-    function signalFor({ mode, delta, stock }: Record<string, any>, overhead) {
-        if (mode === FAST_RISE) return 'strong buy'
-        if (mode === FAST_FALL) return 'strong sell'
-        if (mode !== SLOW_FALL && delta > BUY_BASE + BUY_PER_OVERHEAD * overhead) return 'buy'
-        if (mode !== SLOW_RISE && delta < SELL_BELOW && stock > 0) return 'sell'
-        return 'hold'
+    function signalFor(good: Record<string, any>, overhead) {
+        const ahead = climb(good)
+        if (!(good.value > 0) || !Number.isFinite(ahead)) return 'hold'
+        if (ahead > overhead * good.value + MARGIN) {
+            return promise(good, overhead) >= STRONG ? 'strong buy' : 'buy'
+        }
+        if (ahead >= -MARGIN || !(good.stock > 0)) return 'hold'
+        return ahead < BY_MODE[FAST_FALL] / 2 ? 'strong sell' : 'sell'
     }
 
     //! How much
@@ -91,6 +104,6 @@ export const api = (function () {
         return Math.ceil(highest / 10 + level)
     }
 
-    return { signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed }
+    return { climb, promise, signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed }
 })()
 window.Alakazam.strategy.market = api
