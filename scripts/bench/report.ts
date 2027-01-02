@@ -34,8 +34,7 @@ const big = (n: number) => (n < 1e6 ? n.toFixed(0) : n.toExponential(2))
 // exponentially, so theirs is the geometric mean, which is nothing as soon as one of them is.
 function spread(xs: number[], show: (n: number) => string, log = false) {
     if (!xs.length) return 'never'
-    const middle =
-        log && Math.max(...xs) > 0 ? Math.exp(mean(xs.map(x => Math.log(Math.max(1, x))))) : mean(xs)
+    const middle = log ? Math.exp(mean(xs.map(x => Math.log(x)))) : mean(xs)
     if (xs.length === 1) return show(middle)
     return `${show(middle)} (${show(Math.min(...xs))} to ${show(Math.max(...xs))})`
 }
