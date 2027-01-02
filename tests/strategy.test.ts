@@ -291,6 +291,38 @@ test('while saving, buys what pays for itself before the target could be reached
     assert.equal(S.decide(v).action, 'wait')
 })
 
+test('a batch stops where saving for something else becomes the better plan', () => {
+    // The upgrade is 500 s away and pays in 790 s. A grandma pays in 800 s and is bought on
+    // the way, but the fourth would already pay back later than the upgrade would.
+    const v = view({ cps: 1000, cookies: 200000, upgrades: [twice('Farm', 700000)] })
+    v.buildings = [
+        { name: 'Grandma', owned: 26, price: 8000, perUnitCps: 10, baseCps: 1, affordable: true },
+        { name: 'Farm', owned: 89, price: 1e9, perUnitCps: 10, baseCps: 8, affordable: false }
+    ]
+    const decision = S.decide(v)
+    assert.equal(decision.target.name, 'Grandma')
+    assert.equal(decision.amount, 1)
+    // without it the bank goes to grandmas ten at a time
+    assert.equal(S.decide({ ...v, upgrades: [] }).amount, 10)
+})
+
+test('only clicks that are a share of production gain from more golden cookies', () => {
+    const owned = (...ids) => Array.from({ length: 900 }, (_, id) => ({ id, bought: ids.includes(id) }))
+    const lucky = { key: 'id:52', description: 'Golden cookies appear twice as often.' }
+    const gain = (clickCps, ...ids) => {
+        const upgrades = owned(...ids)
+        const reserve = A.strategy.reserve.model({ upgrades, baseCps: 1000 })
+        const v = { cookies: 0, clicksPerSecond: 10, clickCps, owned: upgrades, reserve }
+        return S.upgradeDeltaCps(lucky, view(v))
+    }
+    const plain = gain(0)
+    assert.ok(plain > 0)
+    assert.equal(gain(5000), plain, 'the base click and the fingers stay as they are in a Frenzy')
+    // two mouse upgrades and ten clicks a second make a fifth of production
+    assert.ok(Math.abs(gain(5000, 75, 76) / plain - 1.2) < 1e-9)
+    assert.ok(Math.abs(gain(100, 75, 76) / plain - 1.1) < 1e-9, 'never more than was measured')
+})
+
 test('a slow upgrade does not jump the queue for being affordable', () => {
     const slow = { ...twice('Cursor', 900000), affordable: true }
     const v = view({ upgrades: [slow] })

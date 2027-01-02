@@ -24,6 +24,8 @@ export const api = (function () {
         FIVE_FINGER,
         DIVINE_BAKERIES,
         CLICK_BOOSTS,
+        MICE,
+        MOUSE_SHARE,
         AURA_GLOVES,
         LUMINOUS_GLOVES,
         CURSOR_TIERS,
@@ -119,6 +121,12 @@ export const api = (function () {
             mult *= 1 + AURA_GLOVES.gain * Math.min(run.cursorLevel || 0, cap)
         }
         return mult
+    }
+
+    //* mouseShare
+    // how much of production each click is worth on top of the fingers
+    function mouseShare(run: Record<string, any>) {
+        return MICE.filter(owns(run)).length * MOUSE_SHARE
     }
 
     //* kittens
@@ -358,6 +366,7 @@ export const api = (function () {
         kittenGain,
         upgradePrice,
         clickStrength,
+        mouseShare,
         fingerGain,
         milkGain,
         goals,

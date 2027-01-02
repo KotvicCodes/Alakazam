@@ -121,6 +121,15 @@ export const api = (function () {
         return milestones.clickStrength({ ...view, upgrades: view.owned, cursors })
     }
 
+    //* productionClicks
+    // the part of what clicking brings in that is a share of production. Only that part
+    // grows with a Frenzy: the base click and the fingers are the same in and out of one.
+    function productionClicks(view, cps) {
+        const share = window.Alakazam.strategy.milestones.mouseShare({ ...view, upgrades: view.owned })
+        const made = share * cps * (view.clicksPerSecond || 0) * clickStrength(view)
+        return Math.min(made, view.clickCps || 0)
+    }
+
     //* knownGain
     // the upgrades whose text does not say what they are worth: the fingers, which depend
     // on each other and on the rest of the store, and the ones about golden cookies
@@ -138,7 +147,7 @@ export const api = (function () {
             const made = cursors ? buildingContribution(cursors) : 0
             return (made || 0) * more.gain + more.click * clicks * clickStrength(view)
         }
-        return reserve.goldenGain(id, view.reserve, cps + (view.clickCps || 0), view.cookies)
+        return reserve.goldenGain(id, view.reserve, cps + productionClicks(view, cps), view.cookies)
     }
 
     //* upgradeDeltaCps
@@ -472,9 +481,12 @@ export const api = (function () {
                 reason: `upgrade ${target.name}`
             }
         }
+        // What is still being saved for counts with the time that takes. It can pay back
+        // sooner than this does, and a batch must not run past the point where waiting for
+        // it is the better plan.
         const runnerUp = Math.min(
             Infinity,
-            ...entries.filter(e => e !== entry && e.payback >= entry.payback).map(e => e.payback)
+            ...entries.filter(e => e !== entry && e.score >= entry.score).map(e => e.score)
         )
         const most = chooseAmount(target, runnerUp, view.cookies)
         const worth = n => {
