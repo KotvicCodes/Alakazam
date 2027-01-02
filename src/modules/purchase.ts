@@ -133,6 +133,7 @@ export const api = (function () {
         return {
             timestamp: Date.now(),
             reserve,
+            stock: window.Alakazam.market.outlook(),
             // which milestones are left, and how much milk is worth
             won: saved?.achievements || null,
             owned: saved?.upgrades || null,
@@ -175,6 +176,25 @@ export const api = (function () {
             baseCps,
             incomeMult: measured.measured ? 1 + measured.goldenCps / Math.max(1, measured.baseCps) : 1
         })
+    }
+
+    //* next
+    // What the store is being saved for, and how long that will take, or null when it is
+    // nothing in particular. The stock market leaves the money for it alone.
+    const NEXT_MS = 10000
+    let pending = null
+
+    function next() {
+        return pending && Date.now() - pending.at < NEXT_MS ? pending : null
+    }
+
+    function note(decision, view) {
+        const { action, target, payback } = decision || {}
+        const saving = action === 'wait' && target && !target.affordable
+        const income = Math.max(1, view?.effectiveCps || view?.cps || 0)
+        pending = saving
+            ? { at: Date.now(), payback, seconds: (target.price - view.cookies) / income }
+            : null
     }
 
     function wait(ms) {
@@ -264,6 +284,7 @@ export const api = (function () {
 
             const view = buildView(balance)
             decision = decide(view)
+            note(decision, view)
 
             if (decision.action === 'buyUpgrade') {
                 const target = live.readUpgradeCrates().find(c => c.key === decision.target.key)
@@ -330,6 +351,8 @@ export const api = (function () {
     return {
         buildView,
         buyAll,
+        next,
+        reserve: () => bankReserve(live.readGlobals().cps),
         inBuyAllWindow,
         runAge,
         totalBought: () => bought,

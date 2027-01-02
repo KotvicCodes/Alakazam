@@ -162,18 +162,58 @@ export const api = (function () {
         return m.rate * (first + second * m.frenzied)
     }
 
+    //* uses
+    // What else the bank can be for, the best return per cookie first. `stock` is what the
+    // market has to offer: see strategy/market.js
+    function uses(m, stock = []) {
+        return [
+            { rate: m.rate, size: m.cap },
+            { rate: m.rate * m.frenzied, size: m.frenzyCap - m.cap },
+            ...stock
+        ]
+            .filter(use => use.rate > 0 && use.size > 0)
+            .sort((a, b) => b.rate - a.rate)
+    }
+
+    //* bankWorth
+    // what the bank brings in per second with every cookie where it earns the most
+    function bankWorth(m, bank, stock = []) {
+        let left = Math.max(0, bank)
+        let worth = 0
+        for (const { rate, size } of uses(m, stock)) {
+            const put = Math.min(left, size)
+            worth += put * rate
+            left -= put
+        }
+        return worth
+    }
+
     //* holdCost
-    // golden cookie income given up by spending `price` out of `bank`
-    function holdCost(m, bank, price) {
+    // the income given up by spending `price` out of `bank`
+    function holdCost(m, bank, price, stock = []) {
         if (!m) return 0
-        return earning(m, bank) - earning(m, bank - price)
+        return bankWorth(m, bank, stock) - bankWorth(m, bank - price, stock)
+    }
+
+    //* kept
+    // how much of the bank golden cookies make better use of than something that returns
+    // `rate` a second on every cookie
+    function kept(m, rate) {
+        if (!m) return 0
+        return uses(m).reduce((sum, use) => sum + (use.rate > rate ? use.size : 0), 0)
+    }
+
+    //* empty
+    // stands in for the model when golden cookies have no use for the bank
+    function empty(baseCps) {
+        return { rate: 0, frenzied: 0, cap: 0, frenzyCap: 0, baseCps, incomeMult: 1 }
     }
 
     //* worthSpending
     // whether adding `deltaCps` beats leaving `price` in the bank
-    function worthSpending(m, bank, price, deltaCps) {
+    function worthSpending(m, bank, price, deltaCps, stock = []) {
         if (!m) return true
-        const cost = holdCost(m, bank, price)
+        const cost = holdCost(m, bank, price, stock)
         if (!(cost > 0)) return true
         const gain = Number.isFinite(deltaCps) && deltaCps > 0 ? deltaCps : UNMEASURED_GAIN * m.baseCps
         return gain * m.incomeMult >= cost
@@ -189,6 +229,8 @@ export const api = (function () {
         model,
         earning,
         holdCost,
+        kept,
+        empty,
         goldenGain,
         worthSpending,
         assumedGain,

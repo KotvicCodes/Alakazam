@@ -56,16 +56,72 @@ export const api = (function () {
 
     //! How much
 
+    // What an order returns a minute for every cookie in it and for all of its cost that it
+    // promises: a good is held for 35 minutes on average, and most climbs go further than
+    // their first signal says.
+    const PER_PROMISE = 0.065
+    const HELD_S = 35 * 60
+
+    //* returnRate
+    // the same per second, to be compared with what the bank and the buildings return
+    function returnRate(good: Record<string, any>, overhead) {
+        return (Math.max(0, promise(good, overhead)) * PER_PROMISE) / 60
+    }
+
+    // Warehouses are full half of the time. Money that will go into the next good that turns
+    // is on its way to earning that, so it is worth keeping, at less than what the dear
+    // goods return since those are what most of it is for.
+    const FILLED = 0.5
+    const WAITING_RATE = 0.0025 / 60
+
+    //* openings
+    // Where the market could put money: what every good worth buying has room for, and what
+    // the goods that turn next will need. `cookies` is what a dollar of stock costs.
+    function openings(goods, overhead, cookies) {
+        if (!(cookies > 0)) return []
+        const open = []
+        let full = 0
+        let taken = 0
+        for (const good of goods) {
+            const { stock, room, value, resting, signal } = good
+            if (!(room >= 0) || !(stock >= 0) || !(value > 0)) continue
+            full += (stock + room) * resting
+            taken += stock * value
+            if (!/buy/.test(signal) || !(room > 0)) continue
+            const size = room * value * (1 + overhead) * cookies
+            taken += room * value
+            open.push({ rate: returnRate(good, overhead), size })
+        }
+        const size = (full * FILLED - taken) * (1 + overhead) * cookies
+        if (size > 0) open.push({ rate: WAITING_RATE, size })
+        return open
+    }
+
+    //* brokerGain
+    // cookies per second one more broker saves, with this many dollars in stock
+    function brokerGain(invested, overhead, cookies) {
+        return (0.05 * overhead * invested * cookies) / HELD_S
+    }
+
     //* orderFor
-    // The largest order the store has a button for that fits the budget. The game's Max
-    // spends the whole bank if the warehouse has room for it, so it is only used when
+    // The order that comes closest to filling the warehouse within the budget. The game's
+    // Max spends the whole bank if the warehouse has room for it, so it is only used when
     // filling the warehouse costs less than that, and `exact` figures say so: with a price
-    // or a room that has moved since, there is no telling what it would come to.
+    // or a room that has moved since, there is no telling what it would come to. Otherwise
+    // the largest button that fits is pressed up to ten times.
+    const MOST_PRESSES = 10
+
     function orderFor(room, unitCost, budget, exact = true) {
         if (!(room > 0) || !(unitCost >= 0) || !(budget > 0)) return null
-        if (exact && room * unitCost <= budget) return { button: 'Max', count: room }
+        if (exact && room * unitCost <= budget) return { button: 'Max', count: room, times: 1 }
         const count = [100, 10, 1].find(n => n <= room && n * unitCost <= budget)
-        return count ? { button: String(count), count } : null
+        if (!count) return null
+        const most = Math.min(room, unitCost > 0 ? budget / unitCost : room)
+        return {
+            button: String(count),
+            count,
+            times: Math.min(MOST_PRESSES, Math.floor(most / count))
+        }
     }
 
     //* capacityOf
@@ -104,6 +160,19 @@ export const api = (function () {
         return Math.ceil(highest / 10 + level)
     }
 
-    return { climb, promise, signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed }
+    return {
+        climb,
+        promise,
+        signalFor,
+        returnRate,
+        openings,
+        brokerGain,
+        HELD_S,
+        orderFor,
+        overheadOf,
+        capacityOf,
+        officeDue,
+        brokersAllowed
+    }
 })()
 window.Alakazam.strategy.market = api

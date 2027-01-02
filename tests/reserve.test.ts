@@ -204,3 +204,47 @@ test('toggles are never bought and Chocolate egg is held for the ascension', () 
     }
     assert.equal(classifyUpgrade('', '', LUCKY_DAY), 'buy')
 })
+
+test('stock that returns more than golden cookies has the first call on the bank', () => {
+    const m = model()
+    const better = [{ rate: 2 * m.rate, size: 1e6 }]
+    assert.equal(R.holdCost(m, 1e6, 1e6, better), 2 * R.holdCost(m, 1e6, 1e6))
+    // with money for both, only what golden cookies make of the rest is given up
+    const rest = R.holdCost(m, m.cap + 1e6, 1e6, better)
+    assert.ok(Math.abs(rest / (1e6 * m.rate) - 1) < 1e-9, String(rest))
+    // and past both of them it is free
+    assert.equal(R.holdCost(m, m.cap + 3e6, 1e6, better), 0)
+    assert.equal(R.kept(m, m.rate / 2), m.cap)
+    assert.equal(R.kept(m, m.rate * 2), 0)
+    assert.equal(R.kept(null, 1), 0)
+})
+
+test('a slow building waits while stock returns more, and a quick one does not', () => {
+    const decide = (price, extra = {}) =>
+        A.strategy.decide(
+            view({
+                cookies: 1e9,
+                buildings: [
+                    {
+                        name: 'Farm',
+                        index: 2,
+                        owned: 30,
+                        price,
+                        perUnitCps: 20,
+                        baseCps: 8,
+                        affordable: true
+                    }
+                ],
+                ...extra
+            })
+        )
+    // the farm pays back in a little over two days, the stock in an hour and a half
+    const stock = [{ rate: 1 / 5400, size: 2e9 }]
+    assert.equal(decide(4e6).action, 'buyBuilding')
+    const waiting = decide(4e6, { stock })
+    assert.equal(waiting.action, 'wait')
+    assert.match(waiting.reason, /stock market/)
+    assert.equal(decide(2e4, { stock }).action, 'buyBuilding')
+    // once the warehouses are as good as full, the rest of the bank is free to go
+    assert.equal(decide(4e6, { stock: [{ rate: 1 / 5400, size: 1e8 }] }).action, 'buyBuilding')
+})

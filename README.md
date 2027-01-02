@@ -340,8 +340,9 @@ chains pay out of the bank link by link.
   so Alakazam works out how far a good still has to climb from those and from how far
   its price is from where it rests. It buys what will earn back more than the overhead,
   which brokers lower, and sells what is about to fall. The best return per cookie goes
-  first. A pass puts at most half of the bank
-  into stock. With the panel closed it trades on the save, once per autosave, and
+  first. Every cookie goes where it earns the most: golden cookies keep what they make
+  better use of, buildings that pay back sooner are bought before any stock, and slower
+  ones wait until the warehouses have what they need. With the panel closed it trades on the save, once per autosave, and
   offices, brokers and the loans before an ascension work then too. Switch trading
   off and it keeps reporting the signals without touching your money.
 - **Ascension** — follows the wiki's ascension guide: the next prestige target

@@ -170,12 +170,13 @@ for (const [why, hide] of <[string, string][]>[
                 Date.now = () => now() + 61000
                 return Game.Objects.Bank.minigame.goodsById.slice(0, 2).map(good => good.stock)
             })
-        expect(await pass()).toEqual([100, 0])
+        // as many hundreds as there is room for
+        expect(await pass()).toEqual([200, 0])
         // the save still says there is nothing in stock
-        expect(await pass()).toEqual([100, 0])
+        expect(await pass()).toEqual([200, 0])
         await game.evaluate(() => (Game.time = Date.now()))
         await publish(game)
-        expect(await pass()).toEqual([200, 0])
+        expect(await pass()).toEqual([250, 0])
     })
 }
 

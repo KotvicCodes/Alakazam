@@ -2,8 +2,18 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const { boot } = require('./harness')
 
-const { signalFor, promise, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } = boot({}).A
-    .strategy.market
+const {
+    signalFor,
+    promise,
+    returnRate,
+    openings,
+    brokerGain,
+    orderFor,
+    overheadOf,
+    capacityOf,
+    officeDue,
+    brokersAllowed
+} = boot({}).A.strategy.market
 
 const [STABLE, SLOW_RISE, SLOW_FALL, FAST_RISE, FAST_FALL, CHAOTIC] = [0, 1, 2, 3, 4, 5]
 
@@ -51,7 +61,8 @@ test('a cheap good promises more per cookie than a dear one', () => {
 test('an order fills the warehouse when it can and never exceeds the budget', () => {
     assert.equal(orderFor(250, 1, 1000).button, 'Max')
     assert.equal(orderFor(250, 1, 1000).count, 250)
-    assert.equal(orderFor(250, 1, 249).button, '100')
+    assert.deepEqual({ ...orderFor(250, 1, 249) }, { button: '100', count: 100, times: 2 })
+    assert.equal(orderFor(5000, 1, 4000).times, 10, 'a pass does not press on forever')
     assert.equal(orderFor(250, 1, 99).button, '10')
     assert.equal(orderFor(5, 1, 4).button, '1')
     assert.equal(orderFor(250, 1, 0.5), null)
@@ -59,6 +70,32 @@ test('an order fills the warehouse when it can and never exceeds the budget', ()
     assert.equal(orderFor(0, 1, 1000), null, 'no room')
     assert.equal(orderFor(250, NaN, 1000), null, 'no price')
     assert.equal(orderFor(250, 1, NaN), null, 'no bank')
+})
+
+test('the market asks for what its warehouses can take, the best return first in line', () => {
+    const rising = good(FAST_RISE, 1, 10, { id: 0, resting: 10, stock: 0, room: 100 })
+    const falling = good(FAST_FALL, -1, 100, { id: 1, resting: 100, stock: 0, room: 100 })
+    const at = goods =>
+        openings(
+            goods.map(g => ({ ...g, signal: signalFor(g, 0) })),
+            0,
+            2
+        )
+    const [now, later] = at([rising, falling])
+    assert.equal(now.size, 100 * 10 * 2)
+    assert.equal(now.rate, returnRate(rising, 0))
+    // half of both warehouses at the price they rest at, less what is about to be bought
+    assert.equal(later.size, (5500 - 1000) * 2)
+    assert.ok(later.rate > 0 && later.rate < now.rate / 10)
+    assert.equal(at([{ ...rising, stock: 100, room: 0 }]).length, 0, 'full')
+    assert.equal(at([{ ...rising, room: NaN }]).length, 0, 'unknown')
+    assert.equal(openings([rising], 0, NaN).length, 0, 'no price for a dollar')
+})
+
+test('a broker is worth more the more stock is turned over', () => {
+    assert.equal(brokerGain(0, 0.2, 1000), 0)
+    assert.equal(brokerGain(2e5, 0.2, 1000), 2 * brokerGain(1e5, 0.2, 1000))
+    assert.ok(brokerGain(1e5, 0.1, 1000) < brokerGain(1e5, 0.2, 1000))
 })
 
 test('a warehouse of a building that was never owned holds nothing', () => {

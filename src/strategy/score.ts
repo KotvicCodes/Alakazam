@@ -459,10 +459,12 @@ export const api = (function () {
     // golden cookies than any amount of it would: see strategy/reserve.js
     function order(entry, entries, view) {
         const { reserve } = window.Alakazam.strategy
-        const bank = view.reserve || null
+        const stock = view.stock || []
+        const bank = view.reserve || (stock.length ? reserve.empty(view.cps) : null)
         const { target } = entry
         if (entry.upgrade) {
-            if (!reserve.worthSpending(bank, view.cookies, target.price, target.deltaCps)) return null
+            if (!reserve.worthSpending(bank, view.cookies, target.price, target.deltaCps, stock))
+                return null
             return {
                 action: 'buyUpgrade',
                 target,
@@ -490,7 +492,7 @@ export const api = (function () {
                 : target.goal === undefined && crossesThreshold(target.owned, n)
                   ? plain / THRESHOLD_DISCOUNT
                   : plain
-            return reserve.worthSpending(bank, view.cookies, sumPrice(target.price, n), gain)
+            return reserve.worthSpending(bank, view.cookies, sumPrice(target.price, n), gain, stock)
         }
         const amount = bank ? [most, 10, 1].find(n => n <= most && worth(n)) : most
         if (!amount) return null
@@ -555,6 +557,11 @@ export const api = (function () {
 
         const now = order(best, entries, view)
         if (now) return now
+        // The stock market earns more with the money than anything in the store would. Most
+        // of it comes back within the hour, with the profit on top.
+        if (view.stock?.length && order(best, entries, { ...view, stock: [] })) {
+            return wait('keeping it for the stock market')
+        }
         // The reserve is holding it back until the bank has that much to spare. Buildings
         // are always on sale, and would eat the surplus before it got there.
         if (best.upgrade) return wait(`banking for ${best.target.name} and Lucky`)
