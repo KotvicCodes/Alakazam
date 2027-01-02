@@ -217,6 +217,19 @@ export const api = (function () {
         return doubled + add
     }
 
+    //* fingerGain
+    // what one of the finger upgrades adds: to every cursor as a share of what it makes
+    // now, and to a click before whatever multiplies clicks. Null for any other upgrade.
+    function fingerGain(id, run, others) {
+        if (!CURSOR_TIERS.some(t => t.id === id)) return null
+        const has = owns(run)
+        const then = other => other === id || has(other)
+        return {
+            gain: fingers(0.1, then, others) / fingers(0.1, has, others) - 1,
+            click: fingers(1, then, others) - fingers(1, has, others)
+        }
+    }
+
     //* nextTier
     // The next upgrade a building count unlocks that is not owned already: buildings can
     // be sacrificed or sold after it was bought. `gain` is what it adds to every one of
@@ -345,6 +358,7 @@ export const api = (function () {
         kittenGain,
         upgradePrice,
         clickStrength,
+        fingerGain,
         milkGain,
         goals,
         goalFor

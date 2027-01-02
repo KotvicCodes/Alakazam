@@ -139,6 +139,7 @@ export const api = (function () {
             ascensionMode: saved?.scalars.ascensionMode,
             auras: saved ? [saved.scalars.dragonAura, saved.scalars.dragonAura2] : [],
             dragonLevel: saved?.scalars.dragonLevel,
+            prestige: saved?.scalars.prestige,
             // Aura gloves makes a click worth more for every level of the cursors
             cursorLevel: (saved && save.building(0)?.level) || 0,
             slots: (saved && save.minigame('pantheon')?.slots) || [],
