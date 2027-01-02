@@ -39,6 +39,7 @@ export const api = (function () {
     let hovering = false
     let nextBuilding = 0
     let hovers = 0
+    let run = null
 
     //! Staying out of the player's way
 
@@ -206,9 +207,27 @@ export const api = (function () {
         return !entry || Date.now() - entry.at > UPGRADE_TTL_MS
     }
 
+    //! A new run
+
+    //* forgetLastRun
+    // an ascension takes production back to nothing and can change every price. What was
+    // measured before it would say a building is worth next to nothing, and the tooltip
+    // only says otherwise once one is owned, so that building would never be bought.
+    function forgetLastRun() {
+        const { trusted, stats } = window.Alakazam.save
+        if (!trusted()) return
+        const { runId } = stats()
+        if (run !== null && run !== runId) {
+            buildingCache.clear()
+            upgradeCache.clear()
+        }
+        run = runId
+    }
+
     //! The tick
 
     async function tick() {
+        forgetLastRun()
         // a buff lasts seconds, and the store is still there afterwards. Both modules tick
         // together, so without this the store would win every time.
         const { naming } = window.Alakazam.buffs
