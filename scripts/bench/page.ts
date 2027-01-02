@@ -166,6 +166,41 @@
         }
     })
 
+    //* sameLuck
+    // One Click frenzy can pay for hours of play. So that two players are compared on how
+    // they play and not on who was luckier, golden cookies and stock prices draw from
+    // sequences of their own: the same moment, the same golden cookie in a row or the same
+    // minute of the market has the same luck whoever plays. Spells are like that already.
+    function sameLuck(of: any, method: string, salt: number, turn: () => number) {
+        const original = of[method]
+        of[method] = function (this: any, ...args: any[]) {
+            const random = Math.random
+            Math.random = generator(Math.imul((options.seed || 1) * 31 + salt, 0x9e3779b1) ^ turn())
+            try {
+                return original.apply(this, args)
+            } finally {
+                Math.random = random
+            }
+        }
+    }
+
+    function shareLuck() {
+        const { Game } = w
+        let popped = 0
+        sameLuck(Game.shimmerTypes.golden, 'popFunc', 1, () => popped++)
+        sameLuck(Game, 'updateShimmers', 2, () => Math.round((now - origin) / 10))
+        const update = Game.updateShimmers
+        let market: any = null
+        Game.updateShimmers = () => {
+            const open = Game.Objects.Bank.minigame
+            if (open?.tick && open !== market) {
+                market = open
+                sameLuck(market, 'tick', 3, () => Math.round((now - origin) / 60000))
+            }
+            return update()
+        }
+    }
+
     //* quiet
     // the game's own settings for a slow computer, and no sound
     function quiet() {
@@ -188,6 +223,7 @@
         w.Game.particleAdd = w.Game.particlesUpdate = w.Game.particlesDraw = () => {}
         w.Game.volume = 0
         w.PlaySound = w.PlayMusicSound = () => {}
+        shareLuck()
     }
 
     const errors: string[] = []
