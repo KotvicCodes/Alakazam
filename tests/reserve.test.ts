@@ -109,6 +109,21 @@ test('buildings do not eat the surplus an upgrade is waiting for', () => {
     assert.equal(A.strategy.decide(view({ cookies: 7.1e6, upgrades: [upgrade] })).action, 'buyUpgrade')
 })
 
+test('more golden cookies are worth what they pay', () => {
+    const gain = (id, m = model()) => R.goldenGain(id, m, 1000, 6e6)
+    // one every ten minutes or so: 0.45 * 6 * 77 s of production, and a tenth of a Lucky
+    const perClick = 0.45 * 6 * 77 * 1000 + 0.45 * 0.15 * 6e6
+    const twiceAsOften = perClick / model().interval
+    assert.ok(Math.abs(gain(LUCKY_DAY) / twiceAsOften - 1) < 0.1, String(gain(LUCKY_DAY)))
+    // once they come twice as often, doubling that again is worth twice as much
+    assert.ok(gain(SERENDIPITY, model([LUCKY_DAY])) > 1.9 * gain(LUCKY_DAY))
+    assert.ok(Math.abs(gain(GET_LUCKY) - (0.45 * 6 * 77 * 1000) / model().interval) < 1e-6)
+    // nothing when nobody clicks them, or for another upgrade
+    assert.equal(R.goldenGain(LUCKY_DAY, null, 1000, 6e6), 0)
+    assert.ok(Number.isNaN(R.goldenGain(0, null, 1000, 6e6)))
+    assert.ok(Number.isNaN(gain(0)))
+})
+
 test('the reserve follows the shimmer switch and the save', async () => {
     const h = boot({
         save: fx.save({ upgradeBits: '00'.repeat(700) }).raw,

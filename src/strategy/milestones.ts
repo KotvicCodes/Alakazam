@@ -24,6 +24,8 @@ export const api = (function () {
         FIVE_FINGER,
         DIVINE_BAKERIES,
         CLICK_BOOSTS,
+        MICE,
+        MOUSE_SHARE,
         AURA_GLOVES,
         LUMINOUS_GLOVES,
         CURSOR_TIERS,
@@ -121,6 +123,12 @@ export const api = (function () {
         return mult
     }
 
+    //* mouseShare
+    // how much of production each click is worth on top of the fingers
+    function mouseShare(run: Record<string, any>) {
+        return MICE.filter(owns(run)).length * MOUSE_SHARE
+    }
+
     //* kittens
     // what all of them together multiply production by, at a given strength of the milk.
     // Each multiplies by its own share of it, so stronger milk compounds over the set.
@@ -215,6 +223,19 @@ export const api = (function () {
         // the unshackled cursors multiply the fingers and not the tiers
         if (has(UNSHACKLED_BUILDINGS[0])) add *= 25
         return doubled + add
+    }
+
+    //* fingerGain
+    // what one of the finger upgrades adds: to every cursor as a share of what it makes
+    // now, and to a click before whatever multiplies clicks. Null for any other upgrade.
+    function fingerGain(id, run, others) {
+        if (!CURSOR_TIERS.some(t => t.id === id)) return null
+        const has = owns(run)
+        const then = other => other === id || has(other)
+        return {
+            gain: fingers(0.1, then, others) / fingers(0.1, has, others) - 1,
+            click: fingers(1, then, others) - fingers(1, has, others)
+        }
     }
 
     //* nextTier
@@ -345,6 +366,8 @@ export const api = (function () {
         kittenGain,
         upgradePrice,
         clickStrength,
+        mouseShare,
+        fingerGain,
         milkGain,
         goals,
         goalFor

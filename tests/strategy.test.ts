@@ -236,11 +236,11 @@ test('waits rather than buying a worse building', () => {
     assert.equal(decision.amount, 0)
 })
 
-test('waiting stops once the target is more than a minute off', () => {
-    // The cursor line ranks top and has climbed out of reach, which is what
-    // happens to it in every long run: its price grows 15% per cursor. With no
-    // limit on the wait the engine sat here for hours announcing "saving for
-    // Cursor" while the shelf was full of buildings it could buy outright.
+test('a target that is out of reach does not keep the store waiting', () => {
+    // The cursor line has the best payback and has climbed out of reach, which is what
+    // happens to it in every long run: its price grows 15% per cursor. The engine once
+    // sat here for hours announcing "saving for Cursor" while the shelf was full of
+    // buildings it could buy outright.
     const v = view({ cps: 1000, cookies: 1e6 })
     v.buildings = [
         // the best payback on the board, and thoroughly out of reach
@@ -250,7 +250,148 @@ test('waiting stops once the target is more than a minute off', () => {
     const decision = S.decide(v)
     assert.equal(decision.action, 'buyBuilding')
     assert.equal(decision.target.name, 'Grandma')
-    assert.match(decision.reason, /Cursor is .* off/)
+})
+
+const twice = (name, price, more = {}) => ({
+    name: `${name} twice`,
+    price,
+    kind: 'buy',
+    affordable: false,
+    description: `${name}s are twice as efficient.`,
+    ...more
+})
+
+test('saves for an upgrade that pays sooner than anything the bank covers', () => {
+    // Buildings are always on sale. Bought whenever the bank covered one, they kept an
+    // upgrade that earns itself back in minutes out of reach for good.
+    const v = view({ cps: 1000, cookies: 30000, upgrades: [twice('Farm', 40000)] })
+    v.buildings = [
+        { name: 'Grandma', owned: 50, price: 20000, perUnitCps: 4, baseCps: 1, affordable: true },
+        { name: 'Farm', owned: 26, price: 29000, perUnitCps: 20, baseCps: 8, affordable: true }
+    ]
+    // the upgrade is 10 s away and pays in 77 s; the farm is here and pays in 1450 s
+    const decision = S.decide(v)
+    assert.equal(decision.action, 'wait')
+    assert.match(decision.reason, /saving for Farm twice/)
+    assert.ok(Math.abs(decision.payback - 40000 / 520) < 1e-9)
+})
+
+test('while saving, buys what pays for itself before the target could be reached', () => {
+    const v = view({ cps: 1000, cookies: 30000, upgrades: [twice('Farm', 1e6)] })
+    v.buildings = [
+        { name: 'Farm', owned: 500, price: 1e9, perUnitCps: 20, baseCps: 8, affordable: false },
+        // 970 seconds to go, and this one is paid back in 800 and then helps
+        { name: 'Grandma', owned: 26, price: 8000, perUnitCps: 10, baseCps: 1, affordable: true }
+    ]
+    const decision = S.decide(v)
+    assert.equal(decision.action, 'buyBuilding')
+    assert.equal(decision.target.name, 'Grandma')
+    // and one that would only push it back is left alone
+    v.buildings[1].price = 11000
+    assert.equal(S.decide(v).action, 'wait')
+})
+
+test('a batch stops where saving for something else becomes the better plan', () => {
+    // The upgrade is 500 s away and pays in 790 s. A grandma pays in 800 s and is bought on
+    // the way, but the fourth would already pay back later than the upgrade would.
+    const v = view({ cps: 1000, cookies: 200000, upgrades: [twice('Farm', 700000)] })
+    v.buildings = [
+        { name: 'Grandma', owned: 26, price: 8000, perUnitCps: 10, baseCps: 1, affordable: true },
+        { name: 'Farm', owned: 89, price: 1e9, perUnitCps: 10, baseCps: 8, affordable: false }
+    ]
+    const decision = S.decide(v)
+    assert.equal(decision.target.name, 'Grandma')
+    assert.equal(decision.amount, 1)
+    // without it the bank goes to grandmas ten at a time
+    assert.equal(S.decide({ ...v, upgrades: [] }).amount, 10)
+})
+
+test('a batch does not run past the point where it makes an upgrade worth more', () => {
+    // With eleven farms the upgrade pays back in 648 s, and ten farms in a row would each
+    // be quicker than that. But with eighteen it does in 396 s, and then it goes first.
+    const upgrade = name => twice(name, 57000, { affordable: true })
+    const v = view({ cps: 1000, cookies: 70000, upgrades: [upgrade('Farm')] })
+    v.buildings = [{ name: 'Farm', owned: 11, price: 1265, perUnitCps: 8, baseCps: 8, affordable: true }]
+    assert.equal(S.decide(v).target.name, 'Farm')
+    assert.equal(S.decide(v).amount, 1)
+    // an upgrade for something else stays what it is, and so does the batch
+    v.buildings.push({
+        name: 'Mine',
+        owned: 11,
+        price: 1e9,
+        perUnitCps: 8,
+        baseCps: 8,
+        affordable: false
+    })
+    v.upgrades = [upgrade('Mine')]
+    assert.equal(S.decide(v).amount, 10)
+})
+
+test('nor does a tier within reach make it, without a save to price the tier on', () => {
+    // ten more cross the first tier, but after four of them the upgrade goes first
+    const v = view({ cps: 1000, cookies: 30000, upgrades: [twice('Farm', 11000, { affordable: true })] })
+    v.buildings = [{ name: 'Farm', owned: 1, price: 1265, perUnitCps: 8, baseCps: 8, affordable: true }]
+    assert.equal(S.decide(v).target.name, 'Farm')
+    assert.equal(S.decide(v).amount, 1)
+    assert.equal(S.decide({ ...v, upgrades: [] }).amount, 10)
+})
+
+test('only clicks that are a share of production gain from more golden cookies', () => {
+    const owned = (...ids) => Array.from({ length: 900 }, (_, id) => ({ id, bought: ids.includes(id) }))
+    const lucky = { key: 'id:52', description: 'Golden cookies appear twice as often.' }
+    const gain = (clickCps, ...ids) => {
+        const upgrades = owned(...ids)
+        const reserve = A.strategy.reserve.model({ upgrades, baseCps: 1000 })
+        const v = { cookies: 0, clicksPerSecond: 10, clickCps, owned: upgrades, reserve }
+        return S.upgradeDeltaCps(lucky, view(v))
+    }
+    const plain = gain(0)
+    assert.ok(plain > 0)
+    assert.equal(gain(5000), plain, 'the base click and the fingers stay as they are in a Frenzy')
+    // two mouse upgrades and ten clicks a second make a fifth of production
+    assert.ok(Math.abs(gain(5000, 75, 76) / plain - 1.2) < 1e-9)
+    assert.ok(Math.abs(gain(100, 75, 76) / plain - 1.1) < 1e-9, 'never more than was measured')
+})
+
+test('never saves for an upgrade that adds nothing', () => {
+    const mouse = { name: 'Plastic mouse', key: 'mouse', kind: 'buy', affordable: false, price: 50000 }
+    const v = view({
+        cps: 1000,
+        cookies: 30000,
+        clicksPerSecond: 0,
+        clickCps: 0,
+        upgrades: [{ ...mouse, description: 'Clicking gains +1% of your CpS.' }]
+    })
+    v.buildings = [
+        { name: 'Farm', owned: 26, price: 29000, perUnitCps: 20, baseCps: 8, affordable: true }
+    ]
+    assert.equal(S.decide(v).target.name, 'Farm')
+    // with nothing else on offer there is nothing to wait for
+    assert.equal(S.decide({ ...v, buildings: [] }).action, 'none')
+    // it does count once somebody clicks, and for next to nothing it is bought anyway
+    assert.equal(S.decide({ ...v, clicksPerSecond: 10 }).target.name, 'Plastic mouse')
+    const lucky = { ...v.upgrades[0], name: 'Lucky day', key: 'id:52', description: 'More of them.' }
+    // no reserve: nobody clicks golden cookies
+    assert.equal(S.decide({ ...v, owned: [], reserve: null, upgrades: [lucky] }).target.name, 'Farm')
+    const cheap = { ...v.upgrades[0], price: 2500, affordable: true }
+    assert.equal(S.decide({ ...v, upgrades: [cheap] }).target.name, 'Plastic mouse')
+})
+
+test('a slow upgrade does not jump the queue for being affordable', () => {
+    const slow = { ...twice('Cursor', 900000), affordable: true }
+    const v = view({ upgrades: [slow] })
+    // 50 cookies a second for 900,000, against a farm that pays in 1000 s
+    assert.equal(S.decide(v).target.name, 'Farm')
+})
+
+test('clicks count towards how soon something can be paid for', () => {
+    const v = view({ cps: 10, effectiveCps: 1000, cookies: 30000, upgrades: [twice('Farm', 40000)] })
+    v.buildings = [
+        { name: 'Farm', owned: 26, price: 20000, perUnitCps: 20, baseCps: 8, affordable: true }
+    ]
+    assert.equal(S.decide(v).action, 'wait')
+    // with nobody clicking the same upgrade is a quarter of an hour away
+    assert.equal(S.decide({ ...v, effectiveCps: 10 }).action, 'buyBuilding')
 })
 
 test('but it still waits when the target is nearly here', () => {

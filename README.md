@@ -220,30 +220,30 @@ the store faces, which are already on screen, so a decision costs nothing and
 purchases run in a drain loop: buy, re-evaluate, buy again, until nothing is worth
 buying or the tick's click budget runs out.
 
-1. **Upgrades are bought as soon as they are affordable**, cheapest first. In
-   Cookie Clicker they are cheap relative to their effect and mostly permanent
-   multipliers, so buying them all is very close to optimal and far more
-   predictable than trying to price them. Toggles, pledges and season switchers
-   are classified and skipped. Their effects are still parsed out of the tooltip
-   where possible, and reported, but nothing hinges on whether that worked.
-2. **Buildings** are scored by payback, price over per-unit production, or by the
-   milestone they lead to if that pays back sooner. `src/strategy/milestones.ts`
-   prices each one as a bundle: the buildings still missing plus the upgrade they
-   unlock, against the doubled output, the achievement's milk through the kittens
-   you own, and the butter biscuit for a hundred of everything. Without a readable
-   save it falls back to a flat discount for crossing a tier.
-3. If the best building is not affordable, **wait** rather than settling for a
-   worse one.
+Every purchase gets one figure: the seconds until it can be afforded plus the seconds
+until it has earned its price back. The lowest one is bought, or saved for when it is
+still too dear, so a cheap building that pays back before then is bought on the way and
+one that only delays it is not.
+
+1. **Upgrades** are priced on what their tooltip says they add, and a few that do not say
+   it, such as the kittens and the fingers, on the save. One that cannot be read counts as
+   a twentieth of production, and is bought right away once it costs a tenth of the bank.
+   Toggles, pledges and season switchers are classified and skipped.
+2. **Buildings** are priced on their own production, or on the milestone they lead to if
+   that pays back sooner. `src/strategy/milestones.ts` prices each one as a bundle: the
+   buildings still missing plus the upgrade they unlock, against the doubled output, the
+   achievement's milk through the kittens you own, and the butter biscuit for a hundred of
+   everything. Without a readable save it falls back to a flat discount for crossing a
+   tier.
+3. If the best of them all is not affordable, **wait** for it, whether it is a building or
+   an upgrade.
 
 **How many to buy** is its own decision, and the largest of three rules wins:
 buying one at a time is always the most efficient, so the batch size is however
 many a one-at-a-time loop would have bought before something else became the
-better target; a batch goes as far as the milestone it is for; and once a batch costs under a twentieth of the bank, take it, because
-the elapsed time of clicking singles costs more than the ordering efficiency it
-protects.
-
-It will hold cookies back for a better building, but only for about a minute: a
-building starts paying immediately. Past that it buys the best thing it can afford.
+better target; a batch goes as far as the milestone it is for; and once a batch costs
+under a twentieth of the bank, take it, because the elapsed time of clicking singles costs
+more than the ordering efficiency it protects.
 
 **The bank reserve.** Lucky pays 15% of the bank, capped at fifteen minutes of CpS,
 so a bank that is always empty makes every one of them worthless. Rather than keep a

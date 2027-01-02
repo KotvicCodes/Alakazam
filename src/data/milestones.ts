@@ -75,6 +75,10 @@ export const api = (function () {
     // what each of these multiplies a click by. Aura gloves does so by the level of the
     // cursors, up to a level that Luminous gloves raises.
     const CLICK_BOOSTS = { 164: 1.1, 225: 1.1, 290: 1.1, 649: 1.03 }
+    // the mouse upgrades, Plastic to Omniplast: a click is worth another percent of
+    // production for each of them
+    const MICE = [75, 76, 77, 78, 119, 190, 191, 366, 367, 427, 460, 461, 661, 765, 874]
+    const MOUSE_SHARE = 0.01
     const AURA_GLOVES = { id: 719, gain: 0.05, cap: 10 }
     const LUMINOUS_GLOVES = { id: 720, cap: 20 }
 
@@ -200,6 +204,8 @@ export const api = (function () {
         FIVE_FINGER,
         DIVINE_BAKERIES,
         CLICK_BOOSTS,
+        MICE,
+        MOUSE_SHARE,
         AURA_GLOVES,
         LUMINOUS_GLOVES,
         CURSOR_TIERS,

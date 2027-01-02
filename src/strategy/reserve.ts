@@ -79,6 +79,36 @@ export const api = (function () {
         return 1 - Math.exp((-span * FPS * Math.pow(x, 6)) / 6)
     }
 
+    //* intervalFor
+    // the average wait for a golden cookie. 0.928 is gamma(7/6), the mean of that spawn
+    // distribution over its scale
+    function intervalFor(mod) {
+        const span = (MAX_S - MIN_S) * mod
+        return MIN_S * mod + span * Math.min(1, 0.928 * spawnScale(span))
+    }
+
+    //! Golden cookie upgrades
+    // what an average golden cookie pays in seconds of production: a Frenzy adds six times
+    // production for 77 seconds to just under half of them, and a Lucky fifteen percent of
+    // the bank. The rarer effects are left out, so this is on the low side.
+    const P_FRENZY = 0.45
+    // what Lucky day, Serendipity and Golden goose egg multiply the wait by
+    const SOONER = { [LUCKY_DAY]: 0.5, [SERENDIPITY]: 0.5, [GOLDEN_GOOSE_EGG]: 0.95 }
+
+    //* goldenGain
+    // cookies per second one of them adds, or NaN when it is none of them. Without a model
+    // nobody is clicking golden cookies, and they add nothing. `income` is what production and clicks make together.
+    function goldenGain(id, m, income, bank) {
+        if (id !== GET_LUCKY && !SOONER[id]) return NaN
+        if (!m) return 0
+        if (!(income > 0)) return NaN
+        const frenzy =
+            P_FRENZY * (1 - m.wrath) * (FRENZY_MULT - 1) * FRENZY_S * (m.long ? 2 : 1) * income
+        if (id === GET_LUCKY) return frenzy / m.interval
+        const click = frenzy + earning(m, bank) * m.interval
+        return click / intervalFor(m.mod * SOONER[id]) - click / m.interval
+    }
+
     //* model
     // what golden cookies are worth to the bank on this save. Null when there is
     // nothing to reserve for, which leaves the engine spending as it always has.
@@ -99,9 +129,7 @@ export const api = (function () {
             (has(SERENDIPITY) ? 0.5 : 1) *
             (has(GOLDEN_GOOSE_EGG) ? 0.95 : 1) *
             (has(HEAVENLY_LUCK) ? 0.95 : 1)
-        const span = (MAX_S - MIN_S) * mod
-        // 0.928 is gamma(7/6), the mean of that spawn distribution over its scale
-        const interval = MIN_S * mod + span * Math.min(1, 0.928 * spawnScale(span))
+        const interval = intervalFor(mod)
 
         const wrath = WRATH_SHARE[Math.max(0, Math.min(3, Math.floor(elderWrath) || 0))]
         const perClick = P_LUCKY * LUCKY_SHARE * (1 - wrath) + WRATH_NET * wrath
@@ -110,7 +138,10 @@ export const api = (function () {
             FRENZY_BEFORE_LUCKY * (1 - wrath) * arrivesWithin(FRENZY_S * (has(GET_LUCKY) ? 2 : 1), mod)
 
         return {
+            mod,
             interval,
+            wrath,
+            long: has(GET_LUCKY),
             // cookies per second earned by one banked cookie below the first cap
             rate: perClick / interval,
             // and what is left of that between the first cap and the Frenzy one
@@ -155,6 +186,15 @@ export const api = (function () {
         return UNMEASURED_GAIN * m.baseCps
     }
 
-    return { model, earning, holdCost, worthSpending, assumedGain, arrivesWithin, LUCKY_CAP_S }
+    return {
+        model,
+        earning,
+        holdCost,
+        goldenGain,
+        worthSpending,
+        assumedGain,
+        arrivesWithin,
+        LUCKY_CAP_S
+    }
 })()
 window.Alakazam.strategy.reserve = api
