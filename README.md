@@ -1,22 +1,30 @@
 # Alakazam
 A neat browser extension which optimizes your [Cookie Clicker](https://orteil.dashnet.org/cookieclicker/) run, so even you can beat [Dragoon](https://youtube.com/@dragoon45?si=-WajyeQE3sHwMHe7) in 100% completion of the game at home
 
+It decides what to buy, clicks golden cookies, grows the garden, trades stock, casts spells, trains the dragon and picks the moment to ascend. It does all of that through the mouse, the way you would: it never calls the game's own functions. Every part has its own switch, and the panel says what it is doing and why.
+
 ![Cookie Clicker with the Alakazam panel open, listing every automation and its status](docs/screenshot.jpg)
 
+What is interesting inside:
+
+- **Everything has a price in seconds.** A building is worth what it adds per second, so the game becomes one question: what pays itself back soonest? ([Autobuy strategy](#autobuy-strategy))
+- **It knows what a spell will do before casting it**, because the game seeds its dice with numbers anyone can read from the save ([`fate.ts`](src/strategy/fate.ts)).
+- **It shows its work.** The dragon auras and pantheon spirits are scored on what your run really earns, and the whole table is printed to the console ([Debugging](#debugging)).
+- **A strict [fair-play contract](#fair-play-contract)**, with its one exception written down.
+
 ## Installation Guide
-### Disclaimer
-This extension will eventually be included on [Chrome Web Store](https://chromewebstore.google.com/), but as long as the extension is still in its beta version, it is harder to run it on your Cookie Clicker instance.
-
-Also please do not sue me if your computer explodes, implodes or does something unexpected after loading this. However, as long as I've committed something recently, you can be sure my computer survived all my quality code
-
-### Guide
-1. Clone or download this repository to your computer, then run `npm ci` and `npm run build` using Node 22.22+ or 24.x
-2. Navigate to "chrome://extensions/", "brave://extensions/" or the equivalent extensions page of your Chromium based browser. You may also find it under a puzzle icon on your browser's toolbar, to the right of the search bar, or in the "more options menu" (three dots icon) of your browser
+1. Download `alakazam-<version>.zip` from the [latest release](https://github.com/KotvicCodes/Alakazam/releases/latest) and unzip it into a folder you will keep
+2. Navigate to "chrome://extensions/", "brave://extensions/" or the equivalent extensions page of your Chromium based browser
 3. Turn on Developer mode
-4. Click "Load unpacked" and select the generated `dist/` folder
+4. Click "Load unpacked" and select the `alakazam-<version>` folder from the zip, the one with `manifest.json` in it
 5. Open Cookie Clicker and profit!
 
-The TypeScript sources build into `dist/`. Rebuild after source changes, then reload the unpacked extension in your browser. Generated JavaScript is ignored by Git.
+The release can be a few versions behind this page. For the newest version, clone the repository, run `npm ci` and `npm run build` using Node 22.22+ or 24.x, and select the generated `dist/` folder in step 4. Rebuild and reload the extension after source changes.
+
+### Disclaimer
+Alakazam is still in beta and not on the [Chrome Web Store](https://chromewebstore.google.com/) yet.
+
+Also please do not sue me if your computer explodes, implodes or does something unexpected after loading this. However, as long as I've committed something recently, you can be sure my computer survived all my quality code
 
 ## Using it
 A panel appears in the top right of the game. It shows what Alakazam is currently
