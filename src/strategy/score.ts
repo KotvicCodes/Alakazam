@@ -502,10 +502,14 @@ export const api = (function () {
             }
         }
         const rivals = entries.filter(e => e !== entry && e.score >= entry.score)
-        let most = chooseAmount(target, runnerUp(rivals, target, 1, view), view.cookies)
+        const second = runnerUp(rivals, target, 1, view)
+        let most = chooseAmount(target, second, view.cookies)
         for (const n of [100, 10]) {
-            if (most < n) continue
-            most = Math.min(most, chooseAmount(target, runnerUp(rivals, target, n, view), view.cookies))
+            const then = most < n ? second : runnerUp(rivals, target, n, view)
+            if (then >= second) continue
+            // with an upgrade for it about to go first, the next tier can wait as well
+            const plain = { ...target, goal: target.goal ?? null }
+            most = Math.min(most, chooseAmount(plain, then, view.cookies))
         }
         const worth = n => {
             const plain = target.scoredCps * n

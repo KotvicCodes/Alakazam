@@ -327,6 +327,15 @@ test('a batch does not run past the point where it makes an upgrade worth more',
     assert.equal(S.decide(v).amount, 10)
 })
 
+test('nor does a tier within reach make it, without a save to price the tier on', () => {
+    // ten more cross the first tier, but after four of them the upgrade goes first
+    const v = view({ cps: 1000, cookies: 30000, upgrades: [twice('Farm', 11000, { affordable: true })] })
+    v.buildings = [{ name: 'Farm', owned: 1, price: 1265, perUnitCps: 8, baseCps: 8, affordable: true }]
+    assert.equal(S.decide(v).target.name, 'Farm')
+    assert.equal(S.decide(v).amount, 1)
+    assert.equal(S.decide({ ...v, upgrades: [] }).amount, 10)
+})
+
 test('only clicks that are a share of production gain from more golden cookies', () => {
     const owned = (...ids) => Array.from({ length: 900 }, (_, id) => ({ id, bought: ids.includes(id) }))
     const lucky = { key: 'id:52', description: 'Golden cookies appear twice as often.' }
