@@ -463,6 +463,26 @@ export const api = (function () {
         return entries.sort((a, b) => a.score - b.score || a.payback - b.payback)
     }
 
+    //* runnerUp
+    // The figure of the best of the others, with all but the last of a batch bought. What is
+    // still being saved for counts with the time that takes: a batch must not run past the
+    // point where waiting for it is the better plan. Nor past the point where an upgrade for
+    // the very building has become worth more than another one of them.
+    function runnerUp(rivals, target, count, view) {
+        const later = {
+            ...view,
+            buildings: view.buildings.map(b =>
+                b.name === target.name ? { ...b, owned: b.owned + count - 1 } : b
+            )
+        }
+        const scores = rivals.map(e => {
+            if (count === 1 || !e.upgrade || !e.target.measured) return e.score
+            const gain = upgradeDeltaCps(e.target, later)
+            return gain > e.gain ? soonest(view, e.target.price, gain) : e.score
+        })
+        return Math.min(Infinity, ...scores)
+    }
+
     //* order
     // The purchase a contestant comes down to, or null when the bank earns more from
     // golden cookies than any amount of it would: see strategy/reserve.js
@@ -481,14 +501,12 @@ export const api = (function () {
                 reason: `upgrade ${target.name}`
             }
         }
-        // What is still being saved for counts with the time that takes. It can pay back
-        // sooner than this does, and a batch must not run past the point where waiting for
-        // it is the better plan.
-        const runnerUp = Math.min(
-            Infinity,
-            ...entries.filter(e => e !== entry && e.score >= entry.score).map(e => e.score)
-        )
-        const most = chooseAmount(target, runnerUp, view.cookies)
+        const rivals = entries.filter(e => e !== entry && e.score >= entry.score)
+        let most = chooseAmount(target, runnerUp(rivals, target, 1, view), view.cookies)
+        for (const n of [100, 10]) {
+            if (most < n) continue
+            most = Math.min(most, chooseAmount(target, runnerUp(rivals, target, n, view), view.cookies))
+        }
         const worth = n => {
             const plain = target.scoredCps * n
             // a batch may go past the milestone, and the rest is only buildings

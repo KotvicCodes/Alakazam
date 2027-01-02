@@ -306,6 +306,27 @@ test('a batch stops where saving for something else becomes the better plan', ()
     assert.equal(S.decide({ ...v, upgrades: [] }).amount, 10)
 })
 
+test('a batch does not run past the point where it makes an upgrade worth more', () => {
+    // With eleven farms the upgrade pays back in 648 s, and ten farms in a row would each
+    // be quicker than that. But with eighteen it does in 396 s, and then it goes first.
+    const upgrade = name => twice(name, 57000, { affordable: true })
+    const v = view({ cps: 1000, cookies: 70000, upgrades: [upgrade('Farm')] })
+    v.buildings = [{ name: 'Farm', owned: 11, price: 1265, perUnitCps: 8, baseCps: 8, affordable: true }]
+    assert.equal(S.decide(v).target.name, 'Farm')
+    assert.equal(S.decide(v).amount, 1)
+    // an upgrade for something else stays what it is, and so does the batch
+    v.buildings.push({
+        name: 'Mine',
+        owned: 11,
+        price: 1e9,
+        perUnitCps: 8,
+        baseCps: 8,
+        affordable: false
+    })
+    v.upgrades = [upgrade('Mine')]
+    assert.equal(S.decide(v).amount, 10)
+})
+
 test('only clicks that are a share of production gain from more golden cookies', () => {
     const owned = (...ids) => Array.from({ length: 900 }, (_, id) => ({ id, bought: ids.includes(id) }))
     const lucky = { key: 'id:52', description: 'Golden cookies appear twice as often.' }
