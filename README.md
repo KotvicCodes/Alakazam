@@ -342,9 +342,10 @@ chains pay out of the bank link by link.
   which brokers lower, and sells what is about to fall. The best return per cookie goes
   first. Every cookie goes where it earns the most: golden cookies keep what they make
   better use of, buildings that pay back sooner are bought before any stock, and slower
-  ones wait until the warehouses have what they need. With the panel closed it trades on the save, once per autosave, and
-  offices, brokers and the loans before an ascension work then too. Switch trading
-  off and it keeps reporting the signals without touching your money.
+  ones wait until the warehouses have what they need. With the panel closed it trades
+  on the save, once per autosave, and offices, brokers and the loans before an
+  ascension work then too. Switch trading off and it keeps reporting the signals
+  without touching your money.
 - **Ascension** — follows the wiki's ascension guide: the next prestige target
   above where the save already stands, then a fixed shopping order through the
   heavenly tree. It never
