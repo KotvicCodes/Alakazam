@@ -108,7 +108,8 @@
         })
 
     //* loading
-    // the game adds its minigames as scripts, and a fast clock must not outrun them
+    // The game adds its minigames as scripts and waits for its pictures before it starts. The
+    // clock stands still for both, or a busy computer would start the game later.
     let pending = 0
     const append = Node.prototype.appendChild
     Node.prototype.appendChild = function (this: Node, node: any) {
@@ -120,6 +121,23 @@
         }
         return append.call(this, node) as any
     }
+
+    const picture = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        ...picture,
+        set(this: HTMLImageElement, url) {
+            picture.set!.call(this, url)
+            if (this.complete) return
+            pending++
+            let open = true
+            const done = () => {
+                if (open) pending--
+                open = false
+            }
+            this.addEventListener('load', done)
+            this.addEventListener('error', done)
+        }
+    })
 
     //! Drawing
     // Nobody watches these runs. Canvases stay readable, because the wrinklers can only be
