@@ -89,7 +89,9 @@ for (const [stage, scale] of [
                 if (made === 0 && clicked === 0 && !(guess > 0)) continue
                 priced++
                 const near = (a: number, b: number) => Math.abs(a - b) <= 0.1 * Math.abs(b) + cps * 1e-9
-                if (!near(guess, made) && !near(guess, both) && !near(guess, made + own))
+                // production alone will do, unless clicks are all there is to it
+                const passive = made !== 0 && near(guess, made)
+                if (!passive && !near(guess, both) && !near(guess, made + own))
                     wrong.push([u.id, u.name, made / cps, clicked / cps, guess / cps].join(' '))
             }
             text.remove()
