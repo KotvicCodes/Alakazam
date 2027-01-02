@@ -14,28 +14,22 @@ export const api = (function () {
     // happened to be the cheapest thing on screen.
 
     const { PRICE_GROWTH, COUNT_THRESHOLDS } = window.Alakazam.data.buildings
-    const { formatDuration } = window.Alakazam.parse
 
-    //! Why upgrades are not scored against buildings
-    // They used to be. An upgrade whose tooltip could not be parsed was given an
-    // assumed gain of a few percent of current production, and then had to beat
-    // the best building on payback like anything else.
+    //! Saving for the right thing
+    // Upgrades used to be bought cheapest first the moment the bank covered them, and
+    // never saved for. Buildings are always on sale, so they ate the bank a purchase at a
+    // time and an upgrade that would have doubled production stayed out of reach.
     //
-    // That was wrong in a way that got worse the longer you played. The assumed
-    // gain scaled with CpS, so the very same hundred-cookie upgrade scored a 2000
-    // second payback at 1 CpS and a 2 second payback at 1000 CpS. Early on, when
-    // upgrades matter most, none of them were ever bought. Later, every one of
-    // them looked irresistible. The behaviour flipped purely because production
-    // had grown, which is not a reason to change your mind about an upgrade.
+    // Everything on offer now competes, whether it can be paid for yet or not, on the time
+    // until it has been earned and has then earned itself back:
     //
-    // Cookie Clicker upgrades are almost always worth buying the moment you can
-    // afford them: they are cheap relative to their effect and most are permanent
-    // multipliers. So they are simply bought, cheapest first, ahead of buildings.
-    // Buying the cheapest first means the drain loop works through them in order
-    // and an expensive one waits until it is comfortably affordable.
+    //   (price - bank) / income + price / added production
     //
-    // Parsed effects are still computed, because they are worth reporting and
-    // they break ties, but nothing hinges on whether a tooltip could be read.
+    // What wins is bought, or saved for. Anything that pays for itself before the target
+    // could be reached brings the target closer, and comes out ahead of it by that figure.
+    //
+    // An upgrade whose effect could not be read has no such figure. It is bought once it
+    // is pocket change, and is otherwise taken to be worth a few percent of production.
 
     // crossing a count threshold unlocks that building's next tiered upgrade, so
     // the purchase is worth more than the buildings alone. rather than invent a
@@ -47,19 +41,15 @@ export const api = (function () {
     // spending pocket change: see the second rule in chooseAmount
     const SURPLUS_SHARE = 0.05
 
-    //* WAIT_LIMIT_S
-    // How long the engine will hold cookies back for something it cannot afford.
-    // A minute is generous: past that, buying the best thing already on the shelf
-    // wins, because it starts paying at once and its production shortens the wait
-    // for the expensive one rather than lengthening it. See the note in decide.
-    const WAIT_LIMIT_S = 60
+    // and an upgrade nothing is known about is bought once it costs no more than this
+    const TRIFLE_SHARE = 0.1
 
     //* secondsToAfford
     // how long the bank needs to reach a price at the current rate. Zero when it
     // is already there, Infinity when nothing is being produced, which reads as
     // "never" and is exactly right: with no income, waiting achieves nothing.
-    function secondsToAfford(building, view) {
-        const short = building.price - view.cookies
+    function secondsToAfford({ price }, view) {
+        const short = price - view.cookies
         if (!(short > 0)) return 0
         const rate =
             Number.isFinite(view.effectiveCps) && view.effectiveCps > 0 ? view.effectiveCps : view.cps
@@ -121,6 +111,36 @@ export const api = (function () {
         return cps * building.owned
     }
 
+    // percent of the prestige level that each heavenly chip upgrade in the store reaches
+    const PRESTIGE_SHARES = [5, 25, 50, 75, 100]
+
+    function clickStrength(view) {
+        if (!Array.isArray(view.owned)) return 1
+        const { milestones } = window.Alakazam.strategy
+        const cursors = view.buildings.find(b => b.index === 0)?.owned
+        return milestones.clickStrength({ ...view, upgrades: view.owned, cursors })
+    }
+
+    //* knownGain
+    // the upgrades whose text does not say what they are worth: the fingers, which depend
+    // on each other and on the rest of the store, and the ones about golden cookies
+    function knownGain(id, view, cps) {
+        if (!Number.isInteger(id) || !Array.isArray(view.owned)) return NaN
+        const { milestones, reserve } = window.Alakazam.strategy
+        const cursors = view.buildings.find(b => b.index === 0)
+        const others = view.buildings.reduce(
+            (n, b) => n + (b.index !== 0 && b.owned > 0 ? b.owned : 0),
+            0
+        )
+        const more = milestones.fingerGain(id, { ...view, upgrades: view.owned }, others)
+        if (more) {
+            const clicks = Number.isFinite(view.clicksPerSecond) ? view.clicksPerSecond : 0
+            const made = cursors ? buildingContribution(cursors) : 0
+            return (made || 0) * more.gain + more.click * clicks * clickStrength(view)
+        }
+        return reserve.goldenGain(id, view.reserve, cps + (view.clickCps || 0), view.cookies)
+    }
+
     //* upgradeDeltaCps
     // estimated cookies per second an upgrade would add. NaN when the description
     // is missing entirely; the prior is applied by the caller so that the reason
@@ -139,6 +159,10 @@ export const api = (function () {
             /^id:(\d+)$/.exec(upgrade.key || '')?.[1]
         )
         if (Number.isFinite(kitten) && Number.isFinite(cps)) return cps * kitten
+
+        const id = /^id:(\d+)$/.exec(upgrade.key || '')?.[1]
+        const known = knownGain(Number(id), view, cps)
+        if (Number.isFinite(known)) return known
 
         // This doubles the base mouse/cursor terms before additive finger and
         // clicking bonuses. The measured totals do not separate those terms,
@@ -184,6 +208,23 @@ export const api = (function () {
             }
         }
 
+        // "Farms gain +5% CpS per wizard tower. Wizard towers gain +0.1% CpS per farm."
+        const pairs = [
+            ...text.matchAll(
+                /([\w' ]+?) gain \+?([\d.]+)% (?:CpS|cookies per second) per ([\w' ]+?)\./gi
+            )
+        ]
+        if (pairs.length) {
+            const gains = pairs.map(([, name, pct, per]) => {
+                const gaining = findBuilding(view.buildings, name)
+                const counted = findBuilding(view.buildings, per)
+                if (!gaining || !counted) return 0
+                return buildingContribution(gaining) * (parseFloat(pct) / 100) * counted.owned
+            })
+            const sum = gains.reduce((a, b) => a + b, 0)
+            if (Number.isFinite(sum)) return sum
+        }
+
         // "Grandmas gain +1% ..." / "Farms are 5% more efficient"
         m = /([\w' ]+?) (?:gain|are)\s*\+?([\d.]+)% (?:more )?(?:efficient|productive|cookies)/i.exec(
             text
@@ -205,6 +246,16 @@ export const api = (function () {
             if (Number.isFinite(pct) && Number.isFinite(cps)) return cps * (pct / 100)
         }
 
+        // "Unlocks 25% of the potential of your prestige level." Each names the share
+        // reached with it, and the ones before it are always owned.
+        m = /unlocks ([\d.]+)% of the potential/i.exec(text)
+        if (m && view.prestige >= 0 && Number.isFinite(cps)) {
+            const share = parseFloat(m[1])
+            const before = PRESTIGE_SHARES.filter(at => at < share).pop() || 0
+            const level = view.prestige / 1e4
+            return (cps * level * (share - before)) / (1 + level * before)
+        }
+
         // a kitten without a save to read the milk from. they are reliably strong, so
         // treat them as a solid multiplier rather than unknown.
         if (/you gain more cps the more milk you have/i.test(text)) {
@@ -218,10 +269,14 @@ export const api = (function () {
         // convert to cookies per second like anything else.
         const rate = Number.isFinite(view.clicksPerSecond) ? view.clicksPerSecond : 0
         if (rate >= 0) {
+            // "Clicking is 10% more powerful."
+            m = /clicking is ([\d.]+)% more powerful/i.exec(text)
+            if (m && Number.isFinite(view.clickCps)) return view.clickCps * (parseFloat(m[1]) / 100)
+
             // "Clicking gains +1% of your CpS."
             m = /clicking gains \+?([\d.]+)% of your (?:cps|cookies per second)/i.exec(text)
             if (m && Number.isFinite(cps)) {
-                return rate * cps * (parseFloat(m[1]) / 100)
+                return rate * cps * (parseFloat(m[1]) / 100) * clickStrength(view)
             }
 
             // "The mouse and cursors gain +0.1 cookies for each non-cursor object owned."
@@ -251,7 +306,6 @@ export const api = (function () {
                     ...u,
                     deltaCps: measured ? parsed : NaN,
                     measured,
-                    // reported, not used to decide whether to buy
                     payback: measured ? paybackSeconds(u.price, parsed) : Infinity
                 }
             })
@@ -358,83 +412,109 @@ export const api = (function () {
         return 1
     }
 
-    //* saveOrSpend
-    // The same choice as below, for a bank that golden cookies are paying out of.
-    // Returns null when the reserve has no objection to the ordinary answer.
-    function saveOrSpend(view, bank, buildings, inReach) {
+    //* soonest
+    // seconds until something has been earned and has earned itself back. `gain` is what
+    // it adds per second. A milestone is paid for in one go, whatever it is made of.
+    function soonest(view, price, gain) {
+        return secondsToAfford({ price }, view) + paybackSeconds(price, gain)
+    }
+
+    //* contest
+    // every purchase there is, the best first
+    function contest(view, upgrades, buildings) {
+        const base = view.reserve ? view.reserve.baseCps : view.cps
+        const entries = upgrades.map(target => {
+            const gain = target.measured
+                ? target.deltaCps
+                : window.Alakazam.strategy.reserve.assumedGain({ baseCps: base })
+            return {
+                upgrade: true,
+                target,
+                gain,
+                payback: paybackSeconds(target.price, gain),
+                score: soonest(view, target.price, gain)
+            }
+        })
+        for (const target of buildings) {
+            const { goal } = target
+            entries.push({
+                upgrade: false,
+                target,
+                gain: target.scoredCps,
+                payback: target.payback,
+                score:
+                    goal && goal.cost > 0
+                        ? Math.min(
+                              soonest(view, goal.cost, goal.gain),
+                              soonest(view, target.price, target.scoredCps)
+                          )
+                        : soonest(view, target.price, target.price / target.payback)
+            })
+        }
+        return entries.sort((a, b) => a.score - b.score || a.payback - b.payback)
+    }
+
+    //* order
+    // The purchase a contestant comes down to, or null when the bank earns more from
+    // golden cookies than any amount of it would: see strategy/reserve.js
+    function order(entry, entries, view) {
         const { reserve } = window.Alakazam.strategy
-        const best = buildings[0]
-        const wait = (target, reason) => ({
-            action: 'wait',
+        const stock = view.stock || []
+        const bank = view.reserve || (stock.length ? reserve.empty(view.cps) : null)
+        const { target } = entry
+        if (entry.upgrade) {
+            if (!reserve.worthSpending(bank, view.cookies, target.price, target.deltaCps, stock))
+                return null
+            return {
+                action: 'buyUpgrade',
+                target,
+                amount: 1,
+                payback: target.payback,
+                measured: target.measured,
+                reason: `upgrade ${target.name}`
+            }
+        }
+        const runnerUp = Math.min(
+            Infinity,
+            ...entries.filter(e => e !== entry && e.payback >= entry.payback).map(e => e.payback)
+        )
+        const most = chooseAmount(target, runnerUp, view.cookies)
+        const worth = n => {
+            const plain = target.scoredCps * n
+            // a batch may go past the milestone, and the rest is only buildings
+            const towards = target.goal ? Math.min(n, target.goal.needs[target.index] - target.owned) : 0
+            const gain = target.goal
+                ? Math.max(
+                      plain,
+                      sumPrice(target.price, towards) / target.goal.payback +
+                          target.scoredCps * (n - towards)
+                  )
+                : target.goal === undefined && crossesThreshold(target.owned, n)
+                  ? plain / THRESHOLD_DISCOUNT
+                  : plain
+            return reserve.worthSpending(bank, view.cookies, sumPrice(target.price, n), gain, stock)
+        }
+        const amount = bank ? [most, 10, 1].find(n => n <= most && worth(n)) : most
+        if (!amount) return null
+        return {
+            action: 'buyBuilding',
             target,
-            amount: 0,
+            amount,
             payback: target.payback,
             measured: true,
-            reason
-        })
-
-        // An upgrade the bank could pay for but the reserve is holding back needs
-        // the surplus to build up. Buildings are always on sale, so without this
-        // they would eat that surplus a purchase at a time and it never would.
-        const held = inReach[0]
-        if (held) {
-            const gain = held.measured ? held.deltaCps : reserve.assumedGain(bank)
-            if (paybackSeconds(held.price, gain) <= best.payback) {
-                return wait(best, `banking for ${held.name} and Lucky`)
-            }
+            reason: `${target.name} x${amount}${tierNote(target, amount)}`
         }
-
-        const affordable = buildings.filter(b => b.affordable)
-        if (affordable.length === 0) return null
-        // out of reach but close enough to wait for, as below
-        if (!best.affordable && secondsToAfford(best, view) <= WAIT_LIMIT_S) return null
-
-        for (let i = 0; i < affordable.length; i++) {
-            const pick = affordable[i]
-            const worth = n => {
-                const plain = pick.scoredCps * n
-                // a batch may go past the milestone, and the rest is only buildings
-                const towards = pick.goal ? Math.min(n, pick.goal.needs[pick.index] - pick.owned) : 0
-                const gain = pick.goal
-                    ? Math.max(
-                          plain,
-                          sumPrice(pick.price, towards) / pick.goal.payback +
-                              pick.scoredCps * (n - towards)
-                      )
-                    : pick.goal === undefined && crossesThreshold(pick.owned, n)
-                      ? plain / THRESHOLD_DISCOUNT
-                      : plain
-                return reserve.worthSpending(bank, view.cookies, sumPrice(pick.price, n), gain)
-            }
-            const runnerUp = affordable[i + 1] ? affordable[i + 1].payback : Infinity
-            const amount = [chooseAmount(pick, runnerUp, view.cookies), 10, 1].find(
-                (n, at, all) => n <= all[0] && worth(n)
-            )
-            if (!amount) continue
-            // the ordinary path says the same thing with a better reason attached
-            if (pick === best && amount === chooseAmount(pick, runnerUp, view.cookies)) return null
-            const tier = tierNote(pick, amount)
-            return {
-                action: 'buyBuilding',
-                target: pick,
-                amount,
-                payback: pick.payback,
-                measured: true,
-                reason: `${pick.name} x${amount}${tier}, spending past the reserve`
-            }
-        }
-        return wait(best, 'banking for Lucky')
     }
 
     //! decide
-    // Everything competes on payback. Upgrades no longer jump the queue simply for
-    // being cheap: an upgrade is bought when it genuinely pays back faster than the
-    // best building does, and otherwise cookies go into buildings. When nothing
-    // affordable is worth it, wait rather than settle for a worse purchase.
     // Returns { action, target, amount, reason } where target carries the element.
+    //
+    // `payback` is carried as a number rather than written into the reason. The two say
+    // different things and change on different timescales: what is being bought, and how
+    // good a deal it is.
     function decide(view) {
         const upgrades = scoreUpgrades(view)
-        const { reserve, milestones } = window.Alakazam.strategy
+        const { milestones } = window.Alakazam.strategy
         const goals = view.won
             ? milestones.goals({
                   ...view,
@@ -445,33 +525,16 @@ export const api = (function () {
               })
             : null
         const buildings = rankBuildings(view.buildings, goals).filter(b => Number.isFinite(b.payback))
-        const bank = view.reserve || null
+        const entries = contest(view, upgrades, buildings)
 
-        // upgrades first, cheapest first: see the note at the top of the file. The
-        // one thing that holds an upgrade back is a bank that is earning more from
-        // golden cookies than the upgrade would add: see strategy/reserve.js
-        const inReach = upgrades.filter(u => u.affordable)
-        const nextUpgrade =
-            inReach.find(u => reserve.worthSpending(bank, view.cookies, u.price, u.deltaCps)) || null
-        const bestBuilding = buildings.length > 0 ? buildings[0] : null
+        const trifle = upgrades.find(
+            u => !u.measured && u.affordable && u.price <= view.cookies * TRIFLE_SHARE
+        )
+        const taken = trifle && order({ upgrade: true, target: trifle }, entries, view)
+        if (taken) return taken
 
-        // `payback` is carried as a number rather than written into the reason.
-        // The two say different things and change on different timescales: what
-        // is being bought, and how good a deal it is. Folding them into one
-        // sentence made a long line that wrapped over three rows in the panel and
-        // left the reader picking the number back out of it.
-        if (nextUpgrade) {
-            return {
-                action: 'buyUpgrade',
-                target: nextUpgrade,
-                amount: 1,
-                payback: nextUpgrade.measured ? nextUpgrade.payback : Infinity,
-                measured: nextUpgrade.measured,
-                reason: `upgrade ${nextUpgrade.name}`
-            }
-        }
-
-        if (!bestBuilding) {
+        const best = entries[0]
+        if (!best) {
             return {
                 action: 'none',
                 target: null,
@@ -482,64 +545,31 @@ export const api = (function () {
             }
         }
 
-        if (bank) {
-            const banked = saveOrSpend(view, bank, buildings, inReach)
-            if (banked) return banked
-        }
-
-        if (bestBuilding.affordable) {
-            const runnerUp = buildings.length > 1 ? buildings[1].payback : Infinity
-            const amount = chooseAmount(bestBuilding, runnerUp, view.cookies)
-            const tier = tierNote(bestBuilding, amount)
-            return {
-                action: 'buyBuilding',
-                target: bestBuilding,
-                amount,
-                payback: bestBuilding.payback,
-                measured: true,
-                reason: `${bestBuilding.name} x${amount}${tier}`
-            }
-        }
-
-        //! Saving, and when to stop
-        // The best building is out of reach. Waiting for it is only right while it
-        // is nearly here: cookies held back earn nothing, whereas a building bought
-        // now starts paying immediately and brings the target closer rather than
-        // pushing it away.
-        //
-        // There used to be no limit on this at all. Whenever the top of the ranking
-        // was unaffordable the engine simply waited, however long that was going to
-        // take, and never looked at the rest of the list. Cursors rank top for most
-        // of a run and their price climbs 15% per cursor, so by the seven hundredth
-        // one they cost thousands of times the bank: the engine sat there for hours
-        // announcing "saving for Cursor" with a store full of buildings it could
-        // have bought outright many times over.
-        const away = secondsToAfford(bestBuilding, view)
-        const affordable = buildings.filter(b => b.affordable)
-
-        if (affordable.length > 0 && away > WAIT_LIMIT_S) {
-            const pick = affordable[0]
-            const runnerUp = affordable.length > 1 ? affordable[1].payback : Infinity
-            const amount = chooseAmount(pick, runnerUp, view.cookies)
-            const tier = tierNote(pick, amount)
-            return {
-                action: 'buyBuilding',
-                target: pick,
-                amount,
-                payback: pick.payback,
-                measured: true,
-                reason: `${pick.name} x${amount}${tier}, ${bestBuilding.name} is ${formatDuration(away)} off`
-            }
-        }
-
-        return {
+        const wait = (reason: string) => ({
             action: 'wait',
-            target: bestBuilding,
+            target: best.target,
             amount: 0,
-            payback: bestBuilding.payback,
+            payback: best.payback,
             measured: true,
-            reason: `saving for ${bestBuilding.name}`
+            reason
+        })
+        if (!best.target.affordable) return wait(`saving for ${best.target.name}`)
+
+        const now = order(best, entries, view)
+        if (now) return now
+        // The stock market earns more with the money than anything in the store would. Most
+        // of it comes back within the hour, with the profit on top.
+        if (view.stock?.length && order(best, entries, { ...view, stock: [] })) {
+            return wait('keeping it for the stock market')
         }
+        // The reserve is holding it back until the bank has that much to spare. Buildings
+        // are always on sale, and would eat the surplus before it got there.
+        if (best.upgrade) return wait(`banking for ${best.target.name} and Lucky`)
+        for (const entry of entries.slice(1)) {
+            const instead = entry.target.affordable && order(entry, entries, view)
+            if (instead) return { ...instead, reason: `${instead.reason}, spending past the reserve` }
+        }
+        return wait('banking for Lucky')
     }
 
     window.Alakazam = window.Alakazam || ({} as typeof window.Alakazam)

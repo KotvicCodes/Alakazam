@@ -17,8 +17,20 @@ export const api = (function () {
 
     const { simulateClick, hoverOn, hoverOff } = window.Alakazam.safety.input('market')
     const { save, store, registry } = window.Alakazam
-    const { signalFor, orderFor, overheadOf, capacityOf, officeDue, brokersAllowed } =
-        window.Alakazam.strategy.market
+    const {
+        signalFor,
+        promise,
+        returnRate,
+        openings,
+        brokerGain,
+        orderFor,
+        overheadOf,
+        capacityOf,
+        officeDue,
+        brokersAllowed,
+        HELD_S
+    } = window.Alakazam.strategy.market
+    const { reserve } = window.Alakazam.strategy
 
     const INTERVAL_MS = 15000
 
@@ -62,9 +74,8 @@ export const api = (function () {
     let lastOrderAt = 0
     // how many orders may come to nothing before the pass is given up
     const MAX_REFUSALS = 3
-    // Stock is money that buys no buildings and pays nothing out to golden cookies, so
-    // one pass may put this much of the bank into it.
-    const BUDGET_SHARE = 0.5
+    // whether the last pass had orders refused and got nothing through
+    let stuck = false
     const { firstNumberIn } = window.Alakazam.parse
 
     // off the page while it is up to date, and otherwise off the save
@@ -97,13 +108,17 @@ export const api = (function () {
         const live = drawn()
         const goods = market.goods.map(good => {
             const stock = live ? holdings(good.id) : NaN
-            const current = { ...good, stock: Number.isFinite(stock) ? stock : good.stock }
+            const current = {
+                ...good,
+                stock: Number.isFinite(stock) ? stock : good.stock,
+                resting: restingValue(good.id, bank.level)
+            }
             return {
                 ...current,
                 name: GOODS[good.id] || `good ${good.id}`,
                 modeName: MODES[good.mode] || 'unknown',
-                resting: restingValue(good.id, bank.level),
-                signal: signalFor(current, overhead)
+                signal: signalFor(current, overhead),
+                promise: promise(current, overhead)
             }
         })
 
@@ -198,17 +213,32 @@ export const api = (function () {
 
     //* hireBroker
     // each broker takes 5% off trading overhead multiplicatively and costs 20
-    // minutes of highest raw CpS
+    // minutes of highest raw CpS. One is hired when that is small change, or when what it
+    // saves on the stock that is being turned over beats every other use of the money.
+    function worthHiring(cost) {
+        const { cookies } = window.Alakazam.live.readGlobals()
+        if (cost <= cookies * 0.1) return true
+        const s = state()
+        if (!s || cost > spendable()) return false
+        const invested = s.goods.reduce((sum, g) => sum + g.stock * g.value, 0)
+        const gain = brokerGain(invested, s.overhead, rawCps())
+        const model = window.Alakazam.purchase.reserve() || reserve.empty(1)
+        return gain > 0 && reserve.worthSpending(model, spendable(), cost, gain, outlook())
+    }
+
+    function rawCps() {
+        const { scalars } = save.get()
+        return scalars?.trusted ? scalars.cookiesPsRawHighest : NaN
+    }
+
     async function hireBroker(lease) {
         const button = nextBroker()
         if (!button || (lease && !lease.valid())) return false
-        const scalars = save.get().scalars
-        const rawCps = scalars?.trusted ? scalars.cookiesPsRawHighest : NaN
         const globals = window.Alakazam.live.readGlobals()
         const liveCps =
             !window.Alakazam.live.hasProductionBuff() && Number.isFinite(globals.cps) ? globals.cps : 0
-        const baseCost = Math.max(rawCps, liveCps) * 1200
-        if (!Number.isFinite(baseCost) || baseCost < 0 || baseCost > globals.cookies * 0.1) return false
+        const baseCost = Math.max(rawCps(), liveCps) * 1200
+        if (!Number.isFinite(baseCost) || baseCost < 0 || !worthHiring(baseCost)) return false
         const brokers = document.getElementById('bankBrokers')
         const ctx = lease?.ctx || window.Alakazam.safety.scope('market')
         const tip = await window.Alakazam.catalog.readTooltip(brokers || button, ctx)
@@ -221,7 +251,7 @@ export const api = (function () {
         )
             return false
         const cost = Number.isFinite(tooltipCost) ? Math.max(baseCost, tooltipCost) : baseCost
-        if (!nextBroker() || cost > window.Alakazam.live.readGlobals().cookies * 0.1) return false
+        if (!nextBroker() || !worthHiring(cost)) return false
         press(button)
         console.log('Alakazam: hired stock market broker')
         return true
@@ -258,14 +288,44 @@ export const api = (function () {
         if (!Number.isFinite(stock)) return null
         if (selling) {
             const button = usable(`bankGood-${good.id}_-All`)
-            return button && stock > 0 ? { button, stock, cost: 0 } : null
+            return button && stock > 0 ? { button, stock, times: 1, cost: 0 } : null
         }
-        const scalars = save.get().scalars
-        const rawCps = scalars?.trusted ? scalars.cookiesPsRawHighest : NaN
-        const unitCost = value * rawCps * (1 + s.overhead)
+        const unitCost = value * rawCps() * (1 + s.overhead)
         const order = orderFor(room, unitCost, Math.min(budget, spendable()), s.drawn)
         const button = order && usable(`bankGood-${good.id}_${order.button}`)
-        return button ? { button, stock, cost: order.count * unitCost } : null
+        if (!button) return null
+        return { button, stock, times: order.times, cost: order.count * order.times * unitCost }
+    }
+
+    //* outlook
+    // what the market could do with the bank, for whoever else wants to spend it. Nothing
+    // while it is not trading: money kept for it then would be kept for no one.
+    const OUTLOOK_MS = 5000
+    let looked = { at: 0, open: [] }
+
+    function outlook() {
+        const now = Date.now()
+        if (now - looked.at < OUTLOOK_MS) return looked.open
+        const s = store.setting('enabled') && !stuck && settled() ? state() : null
+        const goods = s?.trading ? s.goods.map(good => ({ ...good, ...figures(good, s) })) : []
+        looked = { at: now, open: openings(goods, s?.overhead, rawCps()) }
+        return looked.open
+    }
+
+    // whether the run goes on
+    function settled() {
+        const phase = window.__alakazam?.ascend?.phase
+        return !phase || phase === 'watching'
+    }
+
+    //* budgetFor
+    // What an order with this return may cost: what is left of the bank once golden cookies
+    // have what they make better use of. Nothing while the store is about to have the price
+    // of something that returns more, as the money would not be back in time.
+    function budgetFor(rate, money, model) {
+        const next = window.Alakazam.purchase.next()
+        if (next && 1 / next.payback > rate && next.seconds < HELD_S / 2) return 0
+        return money - reserve.kept(model, rate)
     }
 
     //* trade
@@ -279,31 +339,29 @@ export const api = (function () {
         const sells = s.goods
             .filter(g => /sell/.test(g.signal))
             .sort((a, b) => (a.signal === 'strong sell' ? 0 : 1) - (b.signal === 'strong sell' ? 0 : 1))
-        const buys = s.goods
-            .filter(g => /buy/.test(g.signal))
-            .sort(
-                (a, b) =>
-                    (a.signal === 'strong buy' ? 0 : 1) - (b.signal === 'strong buy' ? 0 : 1) ||
-                    a.value / a.resting - b.value / b.resting
-            )
+        // what earns the most per cookie goes first
+        const buys = s.goods.filter(g => /buy/.test(g.signal)).sort((a, b) => b.promise - a.promise)
         let refusals = 0
         let traded = false
-        let budget = null
+        let money = null
+        const model = window.Alakazam.purchase.reserve()
         for (const good of sells.concat(buys)) {
             // the page and the save are not to be mixed up within one pass
             if (!lease.valid() || refusals >= MAX_REFUSALS || drawn() !== s.drawn) break
             const selling = /sell/.test(good.signal)
             // a golden cookie may have been clicked while an order was going through
             if (!selling && window.Alakazam.shimmers.chainPossible()) break
-            if (!selling && budget === null) budget = spendable() * BUDGET_SHARE
+            // the counter on the page takes a moment to come down after an order
+            if (!selling) money = Math.min(money ?? Infinity, spendable())
             // reread holdings, capacity and funds after every preceding wait
+            const budget = selling ? 0 : budgetFor(returnRate(good, s.overhead), money, model)
             const executable = candidate(good, selling, s, budget)
             if (!executable) continue
             lastOrderAt = Date.now()
-            simulateClick(executable.button)
+            for (let i = 0; i < executable.times; i++) simulateClick(executable.button)
             if (!s.drawn) {
                 traded = true
-                if (!selling) budget -= executable.cost
+                if (!selling) money -= executable.cost
                 lastTradeAt = Date.now()
                 console.log(`Alakazam: ordered to ${selling ? 'sell' : 'buy'} ${good.name}`)
                 continue
@@ -329,10 +387,12 @@ export const api = (function () {
                 continue
             }
             traded = true
-            if (!selling) budget -= executable.cost
+            if (!selling) money -= executable.cost
             lastTradeAt = Date.now()
             console.log(`Alakazam: ${selling ? 'sold' : 'bought'} ${good.name}`)
         }
+        stuck = refusals > 0 && !traded
+        looked.at = 0
         return traded
     }
 
@@ -396,6 +456,7 @@ export const api = (function () {
         state,
         signalFor,
         restingValue,
+        outlook,
         upgradeOffice,
         hireBroker,
         GOODS,

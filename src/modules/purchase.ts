@@ -133,12 +133,14 @@ export const api = (function () {
         return {
             timestamp: Date.now(),
             reserve,
+            stock: stockOutlook(reserve, saved?.upgrades),
             // which milestones are left, and how much milk is worth
             won: saved?.achievements || null,
             owned: saved?.upgrades || null,
             ascensionMode: saved?.scalars.ascensionMode,
             auras: saved ? [saved.scalars.dragonAura, saved.scalars.dragonAura2] : [],
             dragonLevel: saved?.scalars.dragonLevel,
+            prestige: saved?.scalars.prestige,
             // Aura gloves makes a click worth more for every level of the cursors
             cursorLevel: (saved && save.building(0)?.level) || 0,
             slots: (saved && save.minigame('pantheon')?.slots) || [],
@@ -174,6 +176,52 @@ export const api = (function () {
             baseCps,
             incomeMult: measured.measured ? 1 + measured.goldenCps / Math.max(1, measured.baseCps) : 1
         })
+    }
+
+    //* leverage
+    // Everything that comes in for each cookie of plain production. Clicks and golden
+    // cookies multiply production, in a long combo by a hundred and more, so a building
+    // brings in that many times what it makes itself. What stock returns is not multiplied
+    // by anything.
+    const PLASTIC_MOUSE = 75
+
+    function leverage(upgrades) {
+        const { measured, baseCps, goldenCps } = income.stats()
+        if (!measured || !(baseCps > 0)) return 1
+        // without the mouse upgrades a click is worth the same whatever the buildings make
+        const clicked = upgrades?.[PLASTIC_MOUSE]?.bought ? clicks.clickCps() : 0
+        return 1 + (goldenCps + clicked) / baseCps
+    }
+
+    //* stockOutlook
+    // what the market has to offer, at a rate that compares with the plain production the
+    // planner gives the buildings
+    function stockOutlook(reserve, upgrades) {
+        const scale = (reserve?.incomeMult || 1) / leverage(upgrades)
+        return window.Alakazam.market.outlook().map(({ rate, size }) => ({ rate: rate * scale, size }))
+    }
+
+    //* next
+    // What the store is being saved for, and how long that will take, or null when it is
+    // nothing in particular. The stock market leaves the money for it alone.
+    const NEXT_MS = 10000
+    let pending = null
+
+    function next() {
+        return pending && Date.now() - pending.at < NEXT_MS ? pending : null
+    }
+
+    function note(decision, view) {
+        const { action, target, payback } = decision || {}
+        const saving = action === 'wait' && target && !target.affordable
+        const income = Math.max(1, view?.effectiveCps || view?.cps || 0)
+        pending = saving
+            ? {
+                  at: Date.now(),
+                  payback: payback / leverage(view.owned),
+                  seconds: (target.price - view.cookies) / income
+              }
+            : null
     }
 
     function wait(ms) {
@@ -263,6 +311,7 @@ export const api = (function () {
 
             const view = buildView(balance)
             decision = decide(view)
+            note(decision, view)
 
             if (decision.action === 'buyUpgrade') {
                 const target = live.readUpgradeCrates().find(c => c.key === decision.target.key)
@@ -329,6 +378,8 @@ export const api = (function () {
     return {
         buildView,
         buyAll,
+        next,
+        reserve: () => bankReserve(live.readGlobals().cps),
         inBuyAllWindow,
         runAge,
         totalBought: () => bought,

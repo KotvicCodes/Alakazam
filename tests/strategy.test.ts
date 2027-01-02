@@ -236,11 +236,11 @@ test('waits rather than buying a worse building', () => {
     assert.equal(decision.amount, 0)
 })
 
-test('waiting stops once the target is more than a minute off', () => {
-    // The cursor line ranks top and has climbed out of reach, which is what
-    // happens to it in every long run: its price grows 15% per cursor. With no
-    // limit on the wait the engine sat here for hours announcing "saving for
-    // Cursor" while the shelf was full of buildings it could buy outright.
+test('a target that is out of reach does not keep the store waiting', () => {
+    // The cursor line has the best payback and has climbed out of reach, which is what
+    // happens to it in every long run: its price grows 15% per cursor. The engine once
+    // sat here for hours announcing "saving for Cursor" while the shelf was full of
+    // buildings it could buy outright.
     const v = view({ cps: 1000, cookies: 1e6 })
     v.buildings = [
         // the best payback on the board, and thoroughly out of reach
@@ -250,7 +250,62 @@ test('waiting stops once the target is more than a minute off', () => {
     const decision = S.decide(v)
     assert.equal(decision.action, 'buyBuilding')
     assert.equal(decision.target.name, 'Grandma')
-    assert.match(decision.reason, /Cursor is .* off/)
+})
+
+const twice = (name, price, more = {}) => ({
+    name: `${name} twice`,
+    price,
+    kind: 'buy',
+    affordable: false,
+    description: `${name}s are twice as efficient.`,
+    ...more
+})
+
+test('saves for an upgrade that pays sooner than anything the bank covers', () => {
+    // Buildings are always on sale. Bought whenever the bank covered one, they kept an
+    // upgrade that earns itself back in minutes out of reach for good.
+    const v = view({ cps: 1000, cookies: 30000, upgrades: [twice('Farm', 40000)] })
+    v.buildings = [
+        { name: 'Grandma', owned: 50, price: 20000, perUnitCps: 4, baseCps: 1, affordable: true },
+        { name: 'Farm', owned: 26, price: 29000, perUnitCps: 20, baseCps: 8, affordable: true }
+    ]
+    // the upgrade is 10 s away and pays in 77 s; the farm is here and pays in 1450 s
+    const decision = S.decide(v)
+    assert.equal(decision.action, 'wait')
+    assert.match(decision.reason, /saving for Farm twice/)
+    assert.ok(Math.abs(decision.payback - 40000 / 520) < 1e-9)
+})
+
+test('while saving, buys what pays for itself before the target could be reached', () => {
+    const v = view({ cps: 1000, cookies: 30000, upgrades: [twice('Farm', 1e6)] })
+    v.buildings = [
+        { name: 'Farm', owned: 500, price: 1e9, perUnitCps: 20, baseCps: 8, affordable: false },
+        // 970 seconds to go, and this one is paid back in 800 and then helps
+        { name: 'Grandma', owned: 26, price: 8000, perUnitCps: 10, baseCps: 1, affordable: true }
+    ]
+    const decision = S.decide(v)
+    assert.equal(decision.action, 'buyBuilding')
+    assert.equal(decision.target.name, 'Grandma')
+    // and one that would only push it back is left alone
+    v.buildings[1].price = 11000
+    assert.equal(S.decide(v).action, 'wait')
+})
+
+test('a slow upgrade does not jump the queue for being affordable', () => {
+    const slow = { ...twice('Cursor', 900000), affordable: true }
+    const v = view({ upgrades: [slow] })
+    // 50 cookies a second for 900,000, against a farm that pays in 1000 s
+    assert.equal(S.decide(v).target.name, 'Farm')
+})
+
+test('clicks count towards how soon something can be paid for', () => {
+    const v = view({ cps: 10, effectiveCps: 1000, cookies: 30000, upgrades: [twice('Farm', 40000)] })
+    v.buildings = [
+        { name: 'Farm', owned: 26, price: 20000, perUnitCps: 20, baseCps: 8, affordable: true }
+    ]
+    assert.equal(S.decide(v).action, 'wait')
+    // with nobody clicking the same upgrade is a quarter of an hour away
+    assert.equal(S.decide({ ...v, effectiveCps: 10 }).action, 'buyBuilding')
 })
 
 test('but it still waits when the target is nearly here', () => {

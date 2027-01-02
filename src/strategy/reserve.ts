@@ -79,6 +79,35 @@ export const api = (function () {
         return 1 - Math.exp((-span * FPS * Math.pow(x, 6)) / 6)
     }
 
+    //* intervalFor
+    // the average wait for a golden cookie. 0.928 is gamma(7/6), the mean of that spawn
+    // distribution over its scale
+    function intervalFor(mod) {
+        const span = (MAX_S - MIN_S) * mod
+        return MIN_S * mod + span * Math.min(1, 0.928 * spawnScale(span))
+    }
+
+    //! Golden cookie upgrades
+    // what an average golden cookie pays in seconds of production: a Frenzy adds six times
+    // production for 77 seconds to just under half of them, and a Lucky fifteen percent of
+    // the bank. The rarer effects are left out, so this is on the low side.
+    const P_FRENZY = 0.45
+    // what Lucky day, Serendipity and Golden goose egg multiply the wait by
+    const SOONER = { [LUCKY_DAY]: 0.5, [SERENDIPITY]: 0.5, [GOLDEN_GOOSE_EGG]: 0.95 }
+
+    //* goldenGain
+    // cookies per second one of them adds, or NaN when it is none of them or nobody is
+    // clicking golden cookies. `income` is what production and clicks make together.
+    function goldenGain(id, m, income, bank) {
+        if (!m || !(income > 0)) return NaN
+        const frenzy =
+            P_FRENZY * (1 - m.wrath) * (FRENZY_MULT - 1) * FRENZY_S * (m.long ? 2 : 1) * income
+        if (id === GET_LUCKY) return frenzy / m.interval
+        if (!SOONER[id]) return NaN
+        const click = frenzy + earning(m, bank) * m.interval
+        return click / intervalFor(m.mod * SOONER[id]) - click / m.interval
+    }
+
     //* model
     // what golden cookies are worth to the bank on this save. Null when there is
     // nothing to reserve for, which leaves the engine spending as it always has.
@@ -99,9 +128,7 @@ export const api = (function () {
             (has(SERENDIPITY) ? 0.5 : 1) *
             (has(GOLDEN_GOOSE_EGG) ? 0.95 : 1) *
             (has(HEAVENLY_LUCK) ? 0.95 : 1)
-        const span = (MAX_S - MIN_S) * mod
-        // 0.928 is gamma(7/6), the mean of that spawn distribution over its scale
-        const interval = MIN_S * mod + span * Math.min(1, 0.928 * spawnScale(span))
+        const interval = intervalFor(mod)
 
         const wrath = WRATH_SHARE[Math.max(0, Math.min(3, Math.floor(elderWrath) || 0))]
         const perClick = P_LUCKY * LUCKY_SHARE * (1 - wrath) + WRATH_NET * wrath
@@ -110,7 +137,10 @@ export const api = (function () {
             FRENZY_BEFORE_LUCKY * (1 - wrath) * arrivesWithin(FRENZY_S * (has(GET_LUCKY) ? 2 : 1), mod)
 
         return {
+            mod,
             interval,
+            wrath,
+            long: has(GET_LUCKY),
             // cookies per second earned by one banked cookie below the first cap
             rate: perClick / interval,
             // and what is left of that between the first cap and the Frenzy one
@@ -132,18 +162,58 @@ export const api = (function () {
         return m.rate * (first + second * m.frenzied)
     }
 
+    //* uses
+    // What else the bank can be for, the best return per cookie first. `stock` is what the
+    // market has to offer: see strategy/market.js
+    function uses(m, stock = []) {
+        return [
+            { rate: m.rate, size: m.cap },
+            { rate: m.rate * m.frenzied, size: m.frenzyCap - m.cap },
+            ...stock
+        ]
+            .filter(use => use.rate > 0 && use.size > 0)
+            .sort((a, b) => b.rate - a.rate)
+    }
+
+    //* bankWorth
+    // what the bank brings in per second with every cookie where it earns the most
+    function bankWorth(m, bank, stock = []) {
+        let left = Math.max(0, bank)
+        let worth = 0
+        for (const { rate, size } of uses(m, stock)) {
+            const put = Math.min(left, size)
+            worth += put * rate
+            left -= put
+        }
+        return worth
+    }
+
     //* holdCost
-    // golden cookie income given up by spending `price` out of `bank`
-    function holdCost(m, bank, price) {
+    // the income given up by spending `price` out of `bank`
+    function holdCost(m, bank, price, stock = []) {
         if (!m) return 0
-        return earning(m, bank) - earning(m, bank - price)
+        return bankWorth(m, bank, stock) - bankWorth(m, bank - price, stock)
+    }
+
+    //* kept
+    // how much of the bank golden cookies make better use of than something that returns
+    // `rate` a second on every cookie
+    function kept(m, rate) {
+        if (!m) return 0
+        return uses(m).reduce((sum, use) => sum + (use.rate > rate ? use.size : 0), 0)
+    }
+
+    //* empty
+    // stands in for the model when golden cookies have no use for the bank
+    function empty(baseCps) {
+        return { rate: 0, frenzied: 0, cap: 0, frenzyCap: 0, baseCps, incomeMult: 1 }
     }
 
     //* worthSpending
     // whether adding `deltaCps` beats leaving `price` in the bank
-    function worthSpending(m, bank, price, deltaCps) {
+    function worthSpending(m, bank, price, deltaCps, stock = []) {
         if (!m) return true
-        const cost = holdCost(m, bank, price)
+        const cost = holdCost(m, bank, price, stock)
         if (!(cost > 0)) return true
         const gain = Number.isFinite(deltaCps) && deltaCps > 0 ? deltaCps : UNMEASURED_GAIN * m.baseCps
         return gain * m.incomeMult >= cost
@@ -155,6 +225,17 @@ export const api = (function () {
         return UNMEASURED_GAIN * m.baseCps
     }
 
-    return { model, earning, holdCost, worthSpending, assumedGain, arrivesWithin, LUCKY_CAP_S }
+    return {
+        model,
+        earning,
+        holdCost,
+        kept,
+        empty,
+        goldenGain,
+        worthSpending,
+        assumedGain,
+        arrivesWithin,
+        LUCKY_CAP_S
+    }
 })()
 window.Alakazam.strategy.reserve = api

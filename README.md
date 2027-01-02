@@ -242,8 +242,10 @@ better target; a batch goes as far as the milestone it is for; and once a batch 
 the elapsed time of clicking singles costs more than the ordering efficiency it
 protects.
 
-It will hold cookies back for a better building, but only for about a minute: a
-building starts paying immediately. Past that it buys the best thing it can afford.
+Every purchase gets one figure: the seconds until it can be afforded plus the seconds
+until it has earned its price back. The lowest one is bought, or saved for when it is
+still too dear, so a cheap building that pays back before then is bought on the way and
+one that only delays it is not.
 
 **The bank reserve.** Lucky pays 15% of the bank, capped at fifteen minutes of CpS,
 so a bank that is always empty makes every one of them worthless. Rather than keep a
@@ -335,11 +337,15 @@ chains pay out of the bank link by link.
   combo, such as Sugar blessing, do not hold them off. One conjured by a spell cast
   from here is judged on what it is known to hold.
 - **Stock market** — the save records each good's hidden trend and momentum outright,
-  so Alakazam holds what climbs and sells what falls. How fast a good has to climb
-  depends on the overhead, which brokers lower. A pass puts at most half of the bank
-  into stock. With the panel closed it trades on the save, once per autosave, and
-  offices, brokers and the loans before an ascension work then too. Switch trading
-  off and it keeps reporting the signals without touching your money.
+  so Alakazam works out how far a good still has to climb from those and from how far
+  its price is from where it rests. It buys what will earn back more than the overhead,
+  which brokers lower, and sells what is about to fall. The best return per cookie goes
+  first. Every cookie goes where it earns the most: golden cookies keep what they make
+  better use of, buildings that pay back sooner are bought before any stock, and slower
+  ones wait until the warehouses have what they need. With the panel closed it trades
+  on the save, once per autosave, and offices, brokers and the loans before an
+  ascension work then too. Switch trading off and it keeps reporting the signals
+  without touching your money.
 - **Ascension** — follows the wiki's ascension guide: the next prestige target
   above where the save already stands, then a fixed shopping order through the
   heavenly tree. It never

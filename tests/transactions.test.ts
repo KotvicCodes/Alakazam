@@ -568,7 +568,8 @@ test('user changes while verifying a market fill stop further attempts', async (
 test('one pass trades every good that is due, sales first', async () => {
     const h = marketBoot([
         { val: 5, mode: 1, d: 2, capacity: 10 },
-        { val: 5, mode: 5, d: 0.1, capacity: 10 },
+        // where it rests, so there is nothing to gain from it
+        { val: 20, mode: 5, d: 0.1, capacity: 10 },
         { val: 5, mode: 3, capacity: 10 },
         { val: 5, mode: 2, d: -1, stock: 4, capacity: 10 },
         { val: 5, mode: 4, stock: 4, capacity: 10 }
@@ -601,16 +602,18 @@ test('while the market is not drawn the save is traded on, once per save', async
             .addEventListener('click', () => bought.push(size))
 
     await marketTick(h)
-    assert.deepEqual(h.game.state.log, ['attempt sell 1', 'attempt buy 0'])
-    assert.deepEqual(bought, ['100'], 'never Max, which could take the whole bank')
+    // room for 675, filled by the hundred
+    const orders = ['attempt sell 1', ...Array(6).fill('attempt buy 0')]
+    assert.deepEqual(h.game.state.log, orders)
+    assert.deepEqual([...new Set(bought)], ['100'], 'never Max, which could take the whole bank')
 
     h.advance(61000)
     await marketTick(h)
-    assert.equal(h.game.state.log.length, 2, 'nothing more until a save shows what came of it')
+    assert.equal(h.game.state.log.length, 7, 'nothing more until a save shows what came of it')
 
     h.A.save.stats = () => ({ savedAt: h.now() })
     await marketTick(h)
-    assert.equal(h.game.state.log.length, 4)
+    assert.deepEqual(h.game.state.log, [...orders, ...orders])
 })
 
 test('an order that was not seen going through is not placed again on an older save', async () => {
@@ -627,7 +630,7 @@ test('an order that was not seen going through is not placed again on an older s
     assert.equal(h.game.state.log.length, 1, 'the save is older than the order')
     h.A.save.stats = () => ({ savedAt: h.now() })
     await marketTick(h)
-    assert.equal(h.game.state.log.length, 2)
+    assert.ok(h.game.state.log.length > 1, 'placed again once the save is newer')
 })
 
 test('no stock is bought while a golden cookie may have started a chain', async () => {
@@ -648,22 +651,35 @@ test('no stock is bought while a golden cookie may have started a chain', async 
     assert.deepEqual(h.game.state.log, ['attempt sell 0'], 'clicked while a sale went through')
 })
 
-test('a pass never puts more than half of the bank into stock', async () => {
+test('stock takes only what nothing else makes better use of', async () => {
     // a unit is $1, or ten cookies and the overhead of twelve brokers
-    const h = marketBoot([
-        { val: 1, mode: 3, capacity: 500 },
-        { val: 1, mode: 3, capacity: 500 },
-        { val: 1, mode: 3, capacity: 500 }
-    ])
-    h.game.state.bank = 5000
-    h.game.refresh()
-    await marketTick(h)
-    const held = id => Number(h.game.doc.getElementById(`bankGood-${id}-stock`).innerText)
-    // the one furthest below its resting price goes first
-    assert.equal(held(2), 100, 'the largest order that fits instead of Max')
-    assert.equal(held(1), 100)
-    assert.equal(held(0), 10, 'what the other two left of the half')
-    assert.ok((held(0) + held(1) + held(2)) * 10 * 1.11 <= 2500)
+    const held = async (change: (h) => void) => {
+        const h = marketBoot(Array.from({ length: 3 }, () => ({ val: 1, mode: 3, capacity: 500 })))
+        h.game.state.bank = 5000
+        h.game.refresh()
+        change(h)
+        await marketTick(h)
+        return [0, 1, 2].map(id => Number(h.game.doc.getElementById(`bankGood-${id}-stock`).innerText))
+    }
+    const cost = stock => stock.reduce((sum, n) => sum + n, 0) * 10 * 1.1
+    const lucky = rate => ({ rate, frenzied: 0, cap: 3000, frenzyCap: 3000, baseCps: 1, incomeMult: 1 })
+
+    const all = await held(() => {})
+    assert.ok(cost(all) > 4000 && cost(all) <= 5000, String(all))
+    assert.ok(all[2] >= all[0], 'the one furthest below its resting price goes first')
+
+    // golden cookies return more on the first 3000 than any stock does
+    const rest = await held(h => (h.A.purchase.reserve = () => lucky(1)))
+    assert.ok(cost(rest) > 1000 && cost(rest) <= 2000, String(rest))
+    // and less than it here
+    const beaten = await held(h => (h.A.purchase.reserve = () => lucky(1e-9)))
+    assert.deepEqual(beaten, all)
+
+    // the store is about to afford something that pays back in ten seconds
+    const saving = seconds => h => (h.A.purchase.next = () => ({ payback: 10, seconds }))
+    assert.deepEqual(await held(saving(60)), [0, 0, 0])
+    // which is too far off to leave the money lying about for
+    assert.deepEqual(await held(saving(36000)), all)
 })
 
 for (const witness of ['price', 'productName']) {

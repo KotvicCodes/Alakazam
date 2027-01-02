@@ -11,46 +11,51 @@ const seeded = `(() => {
     }
 })()`
 
-test('following the trend pays, with or without brokers', async ({ game }: Record<string, any>) => {
+test('weighing the price beats following the trend, with or without brokers', async ({
+    game
+}: Record<string, any>) => {
     await minigame(game, 'Bank')
+    // the upgrade that makes clicks grow with production, which stock is weighed against
+    expect(await game.evaluate(() => Game.Upgrades['Plastic mouse'].id)).toBe(75)
     await game.evaluate(seeded)
     const profits = await game.evaluate(() => {
         const market = Game.Objects.Bank.minigame
         const { signalFor, overheadOf } = Alakazam.strategy.market
         market.checkGraphScale = () => {}
         const ROOM = 100
-        // what the rule was before: cheap goods on a fast rise only, one trade a minute
-        const before = good => {
-            const resting = market.getRestingVal(good.id)
-            if (good.mode === 3) return good.val < resting ? 'buy' : 'hold'
-            if (good.mode === 4 || good.mode === 2) return 'sell'
-            return good.mode === 0 && good.val > resting ? 'sell' : 'hold'
+        // what the rule was before: the momentum alone
+        const before = (good, overhead) => {
+            if (good.mode === 3) return 'buy'
+            if (good.mode === 4) return 'sell'
+            if (good.mode !== 2 && good.d > 0.2 + 4 * overhead) return 'buy'
+            return good.mode !== 1 && good.d < -0.5 ? 'sell' : 'hold'
         }
-        const runs = [0, 30].flatMap(brokers => {
-            const overhead = overheadOf(brokers)
-            const now = (good, stock) => signalFor({ mode: good.mode, delta: good.d, stock }, overhead)
-            return [
-                { rule: now, trades: 18 },
-                { rule: before, trades: 1 }
-            ].map(run => ({ ...run, overhead, profit: 0, stock: Array(18).fill(0) }))
-        })
+        const now = ({ mode, d, val, id }, overhead, stock) =>
+            signalFor(
+                { mode, delta: d, value: val, resting: Alakazam.market.restingValue(id, 1), stock },
+                overhead
+            )
+        const runs = [0, 30].flatMap(brokers =>
+            [now, before].map(rule => ({
+                rule,
+                overhead: overheadOf(brokers),
+                profit: 0,
+                stock: Array(18).fill(0)
+            }))
+        )
         // ten days of prices, the same ones for every run
         for (let minute = 0; minute < 14400; minute++) {
             market.tick()
             for (const run of runs) {
-                let trades = 0
                 for (const good of market.goodsById) {
-                    if (trades >= run.trades) break
                     const held = run.stock[good.id]
-                    const signal = run.rule(good, held)
+                    const signal = run.rule(good, run.overhead, held)
                     if (/sell/.test(signal) && held > 0) {
                         run.profit += held * good.val
                         run.stock[good.id] = 0
-                        trades++
                     } else if (/buy/.test(signal) && held < ROOM) {
                         run.profit -= (ROOM - held) * good.val * (1 + run.overhead)
                         run.stock[good.id] = ROOM
-                        trades++
                     }
                 }
             }
@@ -60,8 +65,9 @@ test('following the trend pays, with or without brokers', async ({ game }: Recor
         )
     })
     const [bare, bareBefore, staffed, staffedBefore] = profits
-    expect(bare).toBeGreaterThan(1.2 * bareBefore)
-    expect(staffed).toBeGreaterThan(1.5 * staffedBefore)
+    expect(bareBefore).toBeGreaterThan(0)
+    expect(bare).toBeGreaterThan(1.6 * bareBefore)
+    expect(staffed).toBeGreaterThan(1.2 * staffedBefore)
     expect(staffed).toBeGreaterThan(bare)
 })
 
@@ -73,7 +79,9 @@ test('a pass buys and sells through the real buttons and stays in budget', async
         const market = Game.Objects.Bank.minigame
         Game.cookies = Game.cookiesEarned = 1e8
         for (const good of market.goodsById) {
-            Object.assign(good, { val: 10, mode: 0, d: 0, stock: 0, last: 0 })
+            // nothing to gain from any of them where they rest
+            const val = market.getRestingVal(good.id)
+            Object.assign(good, { val, mode: 0, d: 0, stock: 0, last: 0 })
             // room for them without the production, which would make stock dearer
             good.building.highest = 200
         }
@@ -164,12 +172,13 @@ for (const [why, hide] of <[string, string][]>[
                 Date.now = () => now() + 61000
                 return Game.Objects.Bank.minigame.goodsById.slice(0, 2).map(good => good.stock)
             })
-        expect(await pass()).toEqual([100, 0])
+        // as many hundreds as there is room for
+        expect(await pass()).toEqual([200, 0])
         // the save still says there is nothing in stock
-        expect(await pass()).toEqual([100, 0])
+        expect(await pass()).toEqual([200, 0])
         await game.evaluate(() => (Game.time = Date.now()))
         await publish(game)
-        expect(await pass()).toEqual([200, 0])
+        expect(await pass()).toEqual([250, 0])
     })
 }
 

@@ -114,7 +114,8 @@ async function stockCapacity(page) {
         Game.cookies = 1e30
         Game.cookiesPsRawHighest = 100
         for (const good of market.goodsById) {
-            good.val = 50
+            // nothing to gain from any of them where they rest
+            good.val = market.getRestingVal(good.id)
             good.mode = 5
             good.d = 0
             good.stock = 0
