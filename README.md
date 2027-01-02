@@ -242,8 +242,10 @@ better target; a batch goes as far as the milestone it is for; and once a batch 
 the elapsed time of clicking singles costs more than the ordering efficiency it
 protects.
 
-It will hold cookies back for a better building, but only for about a minute: a
-building starts paying immediately. Past that it buys the best thing it can afford.
+Every purchase gets one figure: the seconds until it can be afforded plus the seconds
+until it has earned its price back. The lowest one is bought, or saved for when it is
+still too dear, so a cheap building that pays back before then is bought on the way and
+one that only delays it is not.
 
 **The bank reserve.** Lucky pays 15% of the bank, capped at fifteen minutes of CpS,
 so a bank that is always empty makes every one of them worthless. Rather than keep a
