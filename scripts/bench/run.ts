@@ -91,6 +91,16 @@ async function play(
 ): Promise<Result> {
     const began = Date.now()
     const { context, page } = await open(browser, seed, start)
+    // Alakazam catches what goes wrong in a module and switches it off, which would look
+    // like a worse strategy and not like a fault if nobody listened
+    const caught = new Set<string>()
+    page.on('pageerror', error => caught.add(String(error).slice(0, 400)))
+    page.on('console', message => {
+        const text = message.text()
+        // every new game begins without a save
+        if (!text.startsWith('Alakazam') || text.includes('(no save found)')) return
+        if (['warning', 'error'].includes(message.type())) caught.add(text.slice(0, 400))
+    })
     await player.load(page, args.ext!)
 
     const profiler = args.profile ? await context.newCDPSession(page) : null
@@ -125,7 +135,8 @@ async function play(
         from: args.from || '',
         took: Math.round((Date.now() - began) / 1000),
         ...state,
-        reached
+        reached,
+        errors: [...state.errors, ...caught]
     }
 }
 
@@ -169,9 +180,10 @@ async function main() {
         env: { ...process.env, ALAKAZAM_TEST_PORT: args.port },
         stdio: ['ignore', 'inherit', 'inherit']
     })
-    const browser = await chromium.launch({ channel: 'chromium' })
+    let browser: Browser | null = null
     const results: Result[] = []
     try {
+        const running = (browser = await chromium.launch({ channel: 'chromium' }))
         for (let i = 0; i < 50; i++) {
             if (
                 await fetch(origin)
@@ -181,13 +193,13 @@ async function main() {
                 break
             await new Promise(r => setTimeout(r, 200))
         }
-        const start = await startFrom(browser)
+        const start = await startFrom(running)
         const queue = args
             .seeds!.split(',')
             .flatMap(seed => players.map(p => ({ p, seed: Number(seed) })))
         const worker = async () => {
             for (let next = queue.shift(); next; next = queue.shift()) {
-                const result = await play(browser, next.p, next.seed, start)
+                const result = await play(running, next.p, next.seed, start)
                 results.push(result)
                 if (args.out) {
                     mkdirSync(dirname(resolve(args.out)), { recursive: true })
@@ -197,8 +209,8 @@ async function main() {
         }
         await Promise.all(Array.from({ length: Number(args.jobs) }, worker))
     } finally {
-        await browser.close()
         server.kill()
+        await browser?.close()
     }
     console.log(report(results))
 }

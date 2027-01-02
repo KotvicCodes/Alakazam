@@ -31,7 +31,7 @@ const big = (n: number) => (n < 1e6 ? n.toFixed(0) : n.toExponential(2))
 
 //* spread
 // the middle of several seeds with the lowest and highest next to it. Cookies grow
-// exponentially, so theirs is the geometric mean.
+// exponentially, so theirs is the geometric mean, which is nothing as soon as one of them is.
 function spread(xs: number[], show: (n: number) => string, log = false) {
     if (!xs.length) return 'never'
     const middle =
@@ -86,6 +86,12 @@ export function report(results: Result[]) {
     })
     const table = [head, head.map(() => '---'), ...rows].map(row => `| ${row.join(' | ')} |`)
     const broken = results.filter(r => r.errors.length)
-    if (broken.length) table.push('', `${broken.length} of ${results.length} games had script errors.`)
+    const said = [...new Set(broken.flatMap(r => r.errors))]
+    if (broken.length)
+        table.push(
+            '',
+            `${broken.length} of ${results.length} games had errors or warnings:`,
+            ...said.slice(0, 10).map(line => `- ${line.split('\n')[0]}`)
+        )
     return table.join('\n')
 }
