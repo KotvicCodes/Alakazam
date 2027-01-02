@@ -133,7 +133,7 @@ export const api = (function () {
         return {
             timestamp: Date.now(),
             reserve,
-            stock: window.Alakazam.market.outlook(),
+            stock: stockOutlook(reserve, saved?.upgrades),
             // which milestones are left, and how much milk is worth
             won: saved?.achievements || null,
             owned: saved?.upgrades || null,
@@ -178,6 +178,29 @@ export const api = (function () {
         })
     }
 
+    //* leverage
+    // Everything that comes in for each cookie of plain production. Clicks and golden
+    // cookies multiply production, in a long combo by a hundred and more, so a building
+    // brings in that many times what it makes itself. What stock returns is not multiplied
+    // by anything.
+    const PLASTIC_MOUSE = 75
+
+    function leverage(upgrades) {
+        const { measured, baseCps, goldenCps } = income.stats()
+        if (!measured || !(baseCps > 0)) return 1
+        // without the mouse upgrades a click is worth the same whatever the buildings make
+        const clicked = upgrades?.[PLASTIC_MOUSE]?.bought ? clicks.clickCps() : 0
+        return 1 + (goldenCps + clicked) / baseCps
+    }
+
+    //* stockOutlook
+    // what the market has to offer, at a rate that compares with the plain production the
+    // planner gives the buildings
+    function stockOutlook(reserve, upgrades) {
+        const scale = (reserve?.incomeMult || 1) / leverage(upgrades)
+        return window.Alakazam.market.outlook().map(({ rate, size }) => ({ rate: rate * scale, size }))
+    }
+
     //* next
     // What the store is being saved for, and how long that will take, or null when it is
     // nothing in particular. The stock market leaves the money for it alone.
@@ -193,7 +216,11 @@ export const api = (function () {
         const saving = action === 'wait' && target && !target.affordable
         const income = Math.max(1, view?.effectiveCps || view?.cps || 0)
         pending = saving
-            ? { at: Date.now(), payback, seconds: (target.price - view.cookies) / income }
+            ? {
+                  at: Date.now(),
+                  payback: payback / leverage(view.owned),
+                  seconds: (target.price - view.cookies) / income
+              }
             : null
     }
 
