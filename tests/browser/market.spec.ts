@@ -15,6 +15,8 @@ test('weighing the price beats following the trend, with or without brokers', as
     game
 }: Record<string, any>) => {
     await minigame(game, 'Bank')
+    // the upgrade that makes clicks grow with production, which stock is weighed against
+    expect(await game.evaluate(() => Game.Upgrades['Plastic mouse'].id)).toBe(75)
     await game.evaluate(seeded)
     const profits = await game.evaluate(() => {
         const market = Game.Objects.Bank.minigame

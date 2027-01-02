@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const { boot } = require('./harness')
+const fx = require('./fixtures')
 
 const {
     signalFor,
@@ -111,4 +112,25 @@ test('offices & brokers are due as the game has it', () => {
     assert.equal(officeDue({ amount: 900, level: 20 }, 5), false)
     assert.equal(brokersAllowed({ highest: 0, level: 0 }), 0)
     assert.equal(brokersAllowed({ highest: 31, level: 2 }), 6)
+})
+
+const PLASTIC_MOUSE = 75
+
+test('a building is weighed against stock with the combos it feeds', () => {
+    const offer = (income, mouse = false) => {
+        const owned = id => (mouse && id === PLASTIC_MOUSE ? '11' : '00')
+        const upgradeBits = Array.from({ length: 200 }, (_, id) => owned(id)).join('')
+        const h = boot({ save: fx.save({ upgradeBits }).raw })
+        h.A.market.outlook = () => [{ rate: 1, size: 5 }]
+        h.A.income.stats = () => ({ measured: true, baseCps: 10, goldenCps: 0, ...income })
+        h.A.clicks.clickCps = () => 90
+        const { stock, reserve } = h.A.purchase.buildView(1e6)
+        assert.equal(stock[0].size, 5)
+        // the planner multiplies a building's gain by this much on its own
+        return stock[0].rate / (reserve?.incomeMult || 1)
+    }
+    assert.equal(offer({}), 1)
+    assert.equal(offer({ goldenCps: 990 }), 0.01, 'golden cookies bring in a hundred times as much')
+    assert.equal(offer({}, true), 0.1, 'and clicks ten times, once they grow with production')
+    assert.equal(offer({ measured: false, goldenCps: 990 }), 1, 'nothing is known yet')
 })
