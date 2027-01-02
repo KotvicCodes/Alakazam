@@ -14,7 +14,7 @@ export interface Result {
     hours: number
     from: string
     took: number
-    // cookies baked since the start of the run, by game and by hand
+    // cookies baked over the whole save, and since the benchmark began
     baked: number
     gained: number
     cps: number
@@ -34,7 +34,8 @@ const big = (n: number) => (n < 1e6 ? n.toFixed(0) : n.toExponential(2))
 // exponentially, so theirs is the geometric mean.
 function spread(xs: number[], show: (n: number) => string, log = false) {
     if (!xs.length) return 'never'
-    const middle = log ? Math.exp(mean(xs.map(x => Math.log(Math.max(1, x))))) : mean(xs)
+    const middle =
+        log && Math.max(...xs) > 0 ? Math.exp(mean(xs.map(x => Math.log(Math.max(1, x))))) : mean(xs)
     if (xs.length === 1) return show(middle)
     return `${show(middle)} (${show(Math.min(...xs))} to ${show(Math.max(...xs))})`
 }
@@ -42,11 +43,13 @@ function spread(xs: number[], show: (n: number) => string, log = false) {
 export function report(results: Result[]) {
     const names = [...new Set(results.map(r => r.player))]
     const minutes = (ms: number) => (ms / 60000).toFixed(1)
+    // a later stage is past most of them before it begins
+    const milestones = results.some(r => r.from) ? [] : Object.keys(MILESTONES)
     const head = [
         'Player',
         'Seeds',
-        ...Object.keys(MILESTONES).map(m => `${m}, min`),
-        'Baked',
+        ...milestones.map(m => `${m}, min`),
+        'Baked since the start',
         'CpS',
         'Achievements',
         'Ascensions'
@@ -56,7 +59,7 @@ export function report(results: Result[]) {
         return [
             name,
             String(mine.length),
-            ...Object.keys(MILESTONES).map(m => {
+            ...milestones.map(m => {
                 const times = mine.map(r => r.reached[m]).filter(Number.isFinite)
                 const missed = mine.length - times.length
                 return spread(times, minutes) + (missed && times.length ? `, ${missed} never` : '')
@@ -81,5 +84,8 @@ export function report(results: Result[]) {
             )
         ]
     })
-    return [head, head.map(() => '---'), ...rows].map(row => `| ${row.join(' | ')} |`).join('\n')
+    const table = [head, head.map(() => '---'), ...rows].map(row => `| ${row.join(' | ')} |`)
+    const broken = results.filter(r => r.errors.length)
+    if (broken.length) table.push('', `${broken.length} of ${results.length} games had script errors.`)
+    return table.join('\n')
 }

@@ -28,15 +28,15 @@ npm run bench -- --hours 6 --seeds 1,2,3
 | `--hours` | hours of play |
 | `--from` | `early`, `middle` or `late`, or a file kept with `--keep`; a new game without it |
 | `--ext` | a built extension to play instead of `dist`, to compare two versions |
-| `--jobs` | how many games to play at once |
+| `--jobs` | how many games to play at once; each takes a processor core and half a gigabyte |
 | `--keep` | a folder for the saves at the end |
 | `--out` | a file that gets one line of JSON per game |
 | `--profile` | show where the processor time goes |
 
 ## Reading the results
 
-- `Baked` includes earlier runs of a save. From a later stage, compare the CpS and what was
-  gained instead.
+- Cookies and CpS are the geometric mean over the seeds, with the lowest and highest next to
+  it. Cookies are counted from the start of the benchmark and not over the whole save.
 - Single games differ by a factor of two and more even on the same seed, because a golden
   cookie lands on a different moment of the run. Use several seeds.
 - The saves for `--from` are made from the game's prices and not from real play, so they

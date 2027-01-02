@@ -18,7 +18,8 @@ const { values: args } = parseArgs({
         players: { type: 'string', default: 'alakazam,clicker' },
         seeds: { type: 'string', default: '1,2,3' },
         hours: { type: 'string', default: '6' },
-        jobs: { type: 'string', default: '2' },
+        // games at once; each takes a processor core and half a gigabyte
+        jobs: { type: 'string', default: '1' },
         // a built extension to play with in place of dist/, to compare two versions
         ext: { type: 'string', default: resolve(root, 'dist') },
         // a label for that build in the table
