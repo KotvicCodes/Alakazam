@@ -10,6 +10,7 @@ import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PLAYERS, type Player } from './players'
 import { MILESTONES, report, type Result } from './report'
+import { heavenly, MAKE, STAGES } from './saves'
 
 const root = resolve(__dirname, '../..')
 const { values: args } = parseArgs({
@@ -22,7 +23,7 @@ const { values: args } = parseArgs({
         ext: { type: 'string', default: resolve(root, 'dist') },
         // a label for that build in the table
         name: { type: 'string', default: '' },
-        // start from a save in the folder that --keep filled instead of from nothing
+        // start from early, middle or late (see saves.ts), or from a file --keep wrote
         from: { type: 'string' },
         keep: { type: 'string' },
         out: { type: 'string' },
@@ -42,14 +43,19 @@ const pageScript = transformSync(readFileSync(resolve(__dirname, 'page.ts'), 'ut
 const LOOK_MS = 10000
 const CHUNK_MS = 5 * 60000
 
-async function play(browser: Browser, player: Player, seed: number): Promise<Result> {
-    const began = Date.now()
+interface Start {
+    save: string
+    at: number
+}
+
+//* open
+// a page with the game on it, ready and standing still
+async function open(browser: Browser, seed: number, start: Start | null) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const page = await context.newPage()
     await context.route('**/*', route =>
         route.request().url().startsWith(origin) ? route.continue() : route.abort()
     )
-    const start = args.from ? JSON.parse(readFileSync(args.from, 'utf8')) : null
     await page.addInitScript({
         content: `window.__benchOptions = ${JSON.stringify({ seed, start: start?.at })}
             localStorage.setItem('CookieClickerLang', 'EN')
@@ -60,6 +66,30 @@ async function play(browser: Browser, player: Player, seed: number): Promise<Res
     for (let i = 0; i < 40 && !(await page.evaluate('!!(window.Game && Game.ready)')); i++)
         await page.evaluate('__bench.advance(500)')
     await page.evaluate('__bench.quiet()')
+    return { context, page }
+}
+
+async function startFrom(browser: Browser): Promise<Start | null> {
+    if (!args.from) return null
+    const stage = STAGES[args.from]
+    if (!stage) return JSON.parse(readFileSync(args.from, 'utf8'))
+    const { context, page } = await open(browser, 1, null)
+    const made: any = await page.evaluate(
+        `${MAKE}(${JSON.stringify(stage)}, ${JSON.stringify(heavenly(stage.prestige))})`
+    )
+    await context.close()
+    if (args.verbose) console.log(args.from, 'CpS', made.cps, 'achievements', made.achievements)
+    return made
+}
+
+async function play(
+    browser: Browser,
+    player: Player,
+    seed: number,
+    start: Start | null
+): Promise<Result> {
+    const began = Date.now()
+    const { context, page } = await open(browser, seed, start)
     await player.load(page, args.ext!)
 
     const profiler = args.profile ? await context.newCDPSession(page) : null
@@ -106,14 +136,22 @@ function busiest({ nodes, samples, timeDeltas }: any) {
             `${f.functionName || 'anonymous'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`
         ])
     )
+    // a browser function says little by itself, so it is shown with who called it
+    const parents = new Map<number, number>()
+    for (const { id, children } of nodes) for (const child of children || []) parents.set(child, id)
+    const native = new Set(nodes.filter(({ callFrame: f }: any) => !f.url).map(({ id }: any) => id))
     const spent: Record<string, number> = {}
     samples.forEach((id: number, i: number) => {
-        const name = names.get(id) as string
+        let name = names.get(id) as string
+        for (let at = id, depth = 0; native.has(at) && parents.has(at) && depth < 3; depth++) {
+            at = parents.get(at) as number
+            name += ` < ${names.get(at)}`
+        }
         spent[name] = (spent[name] || 0) + timeDeltas[i] / 1000
     })
     return Object.entries(spent)
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 30)
+        .slice(0, 45)
         .map(([name, ms]) => `${ms.toFixed(0).padStart(7)} ms  ${name}`)
         .join('\n')
 }
@@ -142,12 +180,13 @@ async function main() {
                 break
             await new Promise(r => setTimeout(r, 200))
         }
+        const start = await startFrom(browser)
         const queue = args
             .seeds!.split(',')
             .flatMap(seed => players.map(p => ({ p, seed: Number(seed) })))
         const worker = async () => {
             for (let next = queue.shift(); next; next = queue.shift()) {
-                const result = await play(browser, next.p, next.seed)
+                const result = await play(browser, next.p, next.seed, start)
                 results.push(result)
                 if (args.out) {
                     mkdirSync(dirname(resolve(args.out)), { recursive: true })
