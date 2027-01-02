@@ -96,14 +96,15 @@ export const api = (function () {
     const SOONER = { [LUCKY_DAY]: 0.5, [SERENDIPITY]: 0.5, [GOLDEN_GOOSE_EGG]: 0.95 }
 
     //* goldenGain
-    // cookies per second one of them adds, or NaN when it is none of them or nobody is
-    // clicking golden cookies. `income` is what production and clicks make together.
+    // cookies per second one of them adds, or NaN when it is none of them. Without a model
+    // nobody is clicking golden cookies, and they add nothing. `income` is what production and clicks make together.
     function goldenGain(id, m, income, bank) {
-        if (!m || !(income > 0)) return NaN
+        if (id !== GET_LUCKY && !SOONER[id]) return NaN
+        if (!m) return 0
+        if (!(income > 0)) return NaN
         const frenzy =
             P_FRENZY * (1 - m.wrath) * (FRENZY_MULT - 1) * FRENZY_S * (m.long ? 2 : 1) * income
         if (id === GET_LUCKY) return frenzy / m.interval
-        if (!SOONER[id]) return NaN
         const click = frenzy + earning(m, bank) * m.interval
         return click / intervalFor(m.mod * SOONER[id]) - click / m.interval
     }

@@ -315,6 +315,9 @@ export const api = (function () {
                     ...u,
                     deltaCps: measured ? parsed : NaN,
                     measured,
+                    // worked out, and it adds nothing as things are: a click upgrade while
+                    // nobody clicks. That is not the same as a gain nobody can tell.
+                    useless: parsed <= 0,
                     payback: measured ? paybackSeconds(u.price, parsed) : Infinity
                 }
             })
@@ -429,21 +432,23 @@ export const api = (function () {
     }
 
     //* contest
-    // every purchase there is, the best first
+    // every purchase that does something, the best first
     function contest(view, upgrades, buildings) {
         const base = view.reserve ? view.reserve.baseCps : view.cps
-        const entries = upgrades.map(target => {
-            const gain = target.measured
-                ? target.deltaCps
-                : window.Alakazam.strategy.reserve.assumedGain({ baseCps: base })
-            return {
-                upgrade: true,
-                target,
-                gain,
-                payback: paybackSeconds(target.price, gain),
-                score: soonest(view, target.price, gain)
-            }
-        })
+        const entries = upgrades
+            .filter(u => !u.useless)
+            .map(target => {
+                const gain = target.measured
+                    ? target.deltaCps
+                    : window.Alakazam.strategy.reserve.assumedGain({ baseCps: base })
+                return {
+                    upgrade: true,
+                    target,
+                    gain,
+                    payback: paybackSeconds(target.price, gain),
+                    score: soonest(view, target.price, gain)
+                }
+            })
         for (const target of buildings) {
             const { goal } = target
             entries.push({

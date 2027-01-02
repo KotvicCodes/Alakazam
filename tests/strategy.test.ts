@@ -353,6 +353,30 @@ test('only clicks that are a share of production gain from more golden cookies',
     assert.ok(Math.abs(gain(100, 75, 76) / plain - 1.1) < 1e-9, 'never more than was measured')
 })
 
+test('never saves for an upgrade that adds nothing', () => {
+    const mouse = { name: 'Plastic mouse', key: 'mouse', kind: 'buy', affordable: false, price: 50000 }
+    const v = view({
+        cps: 1000,
+        cookies: 30000,
+        clicksPerSecond: 0,
+        clickCps: 0,
+        upgrades: [{ ...mouse, description: 'Clicking gains +1% of your CpS.' }]
+    })
+    v.buildings = [
+        { name: 'Farm', owned: 26, price: 29000, perUnitCps: 20, baseCps: 8, affordable: true }
+    ]
+    assert.equal(S.decide(v).target.name, 'Farm')
+    // with nothing else on offer there is nothing to wait for
+    assert.equal(S.decide({ ...v, buildings: [] }).action, 'none')
+    // it does count once somebody clicks, and for next to nothing it is bought anyway
+    assert.equal(S.decide({ ...v, clicksPerSecond: 10 }).target.name, 'Plastic mouse')
+    const lucky = { ...v.upgrades[0], name: 'Lucky day', key: 'id:52', description: 'More of them.' }
+    // no reserve: nobody clicks golden cookies
+    assert.equal(S.decide({ ...v, owned: [], reserve: null, upgrades: [lucky] }).target.name, 'Farm')
+    const cheap = { ...v.upgrades[0], price: 2500, affordable: true }
+    assert.equal(S.decide({ ...v, upgrades: [cheap] }).target.name, 'Plastic mouse')
+})
+
 test('a slow upgrade does not jump the queue for being affordable', () => {
     const slow = { ...twice('Cursor', 900000), affordable: true }
     const v = view({ upgrades: [slow] })

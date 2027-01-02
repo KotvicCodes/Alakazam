@@ -119,7 +119,8 @@ test('more golden cookies are worth what they pay', () => {
     assert.ok(gain(SERENDIPITY, model([LUCKY_DAY])) > 1.9 * gain(LUCKY_DAY))
     assert.ok(Math.abs(gain(GET_LUCKY) - (0.45 * 6 * 77 * 1000) / model().interval) < 1e-6)
     // nothing when nobody clicks them, or for another upgrade
-    assert.ok(Number.isNaN(R.goldenGain(LUCKY_DAY, null, 1000, 6e6)))
+    assert.equal(R.goldenGain(LUCKY_DAY, null, 1000, 6e6), 0)
+    assert.ok(Number.isNaN(R.goldenGain(0, null, 1000, 6e6)))
     assert.ok(Number.isNaN(gain(0)))
 })
 
