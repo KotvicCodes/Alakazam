@@ -1,0 +1,85 @@
+// what is measured, and the table it ends up in
+
+// cookies baked over the whole save, and the prestige they are worth
+export const MILESTONES = {
+    '1 million': 1e6,
+    '1 billion': 1e9,
+    '1 trillion': 1e12,
+    '365 prestige': 1e12 * 365 ** 3
+}
+
+export interface Result {
+    player: string
+    seed: number
+    hours: number
+    from: string
+    took: number
+    // cookies baked since the start of the run, by game and by hand
+    baked: number
+    gained: number
+    cps: number
+    prestige: number
+    ascensions: number
+    achievements: number
+    reached: Record<string, number>
+    errors: string[]
+    [key: string]: any
+}
+
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+const big = (n: number) => (n < 1e6 ? n.toFixed(0) : n.toExponential(2))
+
+//* spread
+// the middle of several seeds with the lowest and highest next to it. Cookies grow
+// exponentially, so theirs is the geometric mean.
+function spread(xs: number[], show: (n: number) => string, log = false) {
+    if (!xs.length) return 'never'
+    const middle = log ? Math.exp(mean(xs.map(x => Math.log(Math.max(1, x))))) : mean(xs)
+    if (xs.length === 1) return show(middle)
+    return `${show(middle)} (${show(Math.min(...xs))} to ${show(Math.max(...xs))})`
+}
+
+export function report(results: Result[]) {
+    const names = [...new Set(results.map(r => r.player))]
+    const minutes = (ms: number) => (ms / 60000).toFixed(1)
+    const head = [
+        'Player',
+        'Seeds',
+        ...Object.keys(MILESTONES).map(m => `${m}, min`),
+        'Baked',
+        'CpS',
+        'Achievements',
+        'Ascensions'
+    ]
+    const rows = names.map(name => {
+        const mine = results.filter(r => r.player === name)
+        return [
+            name,
+            String(mine.length),
+            ...Object.keys(MILESTONES).map(m => {
+                const times = mine.map(r => r.reached[m]).filter(Number.isFinite)
+                const missed = mine.length - times.length
+                return spread(times, minutes) + (missed && times.length ? `, ${missed} never` : '')
+            }),
+            spread(
+                mine.map(r => r.gained),
+                big,
+                true
+            ),
+            spread(
+                mine.map(r => r.cps),
+                big,
+                true
+            ),
+            spread(
+                mine.map(r => r.achievements),
+                n => n.toFixed(0)
+            ),
+            spread(
+                mine.map(r => r.ascensions),
+                n => n.toFixed(0)
+            )
+        ]
+    })
+    return [head, head.map(() => '---'), ...rows].map(row => `| ${row.join(' | ')} |`).join('\n')
+}

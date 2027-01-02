@@ -1,0 +1,169 @@
+// Plays whole games in the pinned test game on a fast clock and compares the players.
+// See docs/BENCHMARK.md.
+//
+//   npm run bench -- --hours 6 --seeds 1,2,3 --players alakazam,clicker
+import { chromium, type Browser } from '@playwright/test'
+import { transformSync } from 'esbuild'
+import { spawn } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { PLAYERS, type Player } from './players'
+import { MILESTONES, report, type Result } from './report'
+
+const root = resolve(__dirname, '../..')
+const { values: args } = parseArgs({
+    options: {
+        players: { type: 'string', default: 'alakazam,clicker' },
+        seeds: { type: 'string', default: '1,2,3' },
+        hours: { type: 'string', default: '6' },
+        jobs: { type: 'string', default: '2' },
+        // a built extension to play with in place of dist/, to compare two versions
+        ext: { type: 'string', default: resolve(root, 'dist') },
+        // a label for that build in the table
+        name: { type: 'string', default: '' },
+        // start from a save in the folder that --keep filled instead of from nothing
+        from: { type: 'string' },
+        keep: { type: 'string' },
+        out: { type: 'string' },
+        port: { type: 'string', default: '4319' },
+        // where the processor time went, to keep the benchmark itself fast
+        profile: { type: 'boolean', default: false },
+        verbose: { type: 'boolean', default: false }
+    }
+})
+const hours = Number(args.hours)
+const origin = `http://127.0.0.1:${args.port}`
+const pageScript = transformSync(readFileSync(resolve(__dirname, 'page.ts'), 'utf8'), {
+    loader: 'ts'
+}).code
+
+// a look at the game every ten seconds of its own time is as exact as a milestone needs
+const LOOK_MS = 10000
+const CHUNK_MS = 5 * 60000
+
+async function play(browser: Browser, player: Player, seed: number): Promise<Result> {
+    const began = Date.now()
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await context.newPage()
+    await context.route('**/*', route =>
+        route.request().url().startsWith(origin) ? route.continue() : route.abort()
+    )
+    const start = args.from ? JSON.parse(readFileSync(args.from, 'utf8')) : null
+    await page.addInitScript({
+        content: `window.__benchOptions = ${JSON.stringify({ seed, start: start?.at })}
+            localStorage.setItem('CookieClickerLang', 'EN')
+            ${start ? `localStorage.setItem('CookieClickerGame', ${JSON.stringify(start.save)})` : ''}
+            ${pageScript}`
+    })
+    await page.goto(origin + '/')
+    for (let i = 0; i < 40 && !(await page.evaluate('!!(window.Game && Game.ready)')); i++)
+        await page.evaluate('__bench.advance(500)')
+    await page.evaluate('__bench.quiet()')
+    await player.load(page, args.ext!)
+
+    const profiler = args.profile ? await context.newCDPSession(page) : null
+    await profiler?.send('Profiler.enable')
+    await profiler?.send('Profiler.start')
+    const reached: Record<string, number> = {}
+    let state: any = null
+    for (let at = 0; at < hours * 3600000; at += CHUNK_MS) {
+        const ms = Math.min(CHUNK_MS, hours * 3600000 - at)
+        state = await page.evaluate(
+            `__bench.watch(${ms}, ${LOOK_MS}, ${JSON.stringify(MILESTONES)}, ${JSON.stringify(reached)})`
+        )
+        Object.assign(reached, state.reached)
+        if (args.verbose) {
+            const { reached: _, ...line } = state
+            console.log(player.name, seed, ((at + ms) / 60000).toFixed(0), JSON.stringify(line))
+        }
+    }
+    if (profiler) console.log(busiest((await profiler.send('Profiler.stop')).profile))
+    if (args.keep) {
+        mkdirSync(args.keep, { recursive: true })
+        writeFileSync(
+            resolve(args.keep, `${player.name}-${seed}-${hours}h.json`),
+            JSON.stringify(await page.evaluate('({ save: Game.WriteSave(1), at: Date.now() })'))
+        )
+    }
+    await context.close()
+    return {
+        player: player.name + (args.name && player.name.startsWith('alakazam') ? `@${args.name}` : ''),
+        seed,
+        hours,
+        from: args.from || '',
+        took: Math.round((Date.now() - began) / 1000),
+        ...state,
+        reached
+    }
+}
+
+//* busiest
+function busiest({ nodes, samples, timeDeltas }: any) {
+    const names = new Map(
+        nodes.map(({ id, callFrame: f }: any) => [
+            id,
+            `${f.functionName || 'anonymous'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`
+        ])
+    )
+    const spent: Record<string, number> = {}
+    samples.forEach((id: number, i: number) => {
+        const name = names.get(id) as string
+        spent[name] = (spent[name] || 0) + timeDeltas[i] / 1000
+    })
+    return Object.entries(spent)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 30)
+        .map(([name, ms]) => `${ms.toFixed(0).padStart(7)} ms  ${name}`)
+        .join('\n')
+}
+
+async function main() {
+    const players = args.players!.split(',').map(name => {
+        const player = PLAYERS(name)
+        if (!player) throw new Error(`Unknown player: ${name}`)
+        return player
+    })
+    if (!existsSync(resolve(args.ext!, 'manifest.json'))) throw new Error('Run npm run build first')
+    const server = spawn(process.execPath, ['--import', 'tsx', 'tests/browser/server.ts'], {
+        cwd: root,
+        env: { ...process.env, ALAKAZAM_TEST_PORT: args.port },
+        stdio: ['ignore', 'inherit', 'inherit']
+    })
+    const browser = await chromium.launch({ channel: 'chromium' })
+    const results: Result[] = []
+    try {
+        for (let i = 0; i < 50; i++) {
+            if (
+                await fetch(origin)
+                    .then(r => r.ok)
+                    .catch(() => false)
+            )
+                break
+            await new Promise(r => setTimeout(r, 200))
+        }
+        const queue = args
+            .seeds!.split(',')
+            .flatMap(seed => players.map(p => ({ p, seed: Number(seed) })))
+        const worker = async () => {
+            for (let next = queue.shift(); next; next = queue.shift()) {
+                const result = await play(browser, next.p, next.seed)
+                results.push(result)
+                if (args.out) {
+                    mkdirSync(dirname(resolve(args.out)), { recursive: true })
+                    appendFileSync(args.out, JSON.stringify(result) + '\n')
+                }
+            }
+        }
+        await Promise.all(Array.from({ length: Number(args.jobs) }, worker))
+    } finally {
+        await browser.close()
+        server.kill()
+    }
+    console.log(report(results))
+}
+
+main().catch(error => {
+    console.error(error)
+    process.exit(1)
+})

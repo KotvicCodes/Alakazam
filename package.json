@@ -10,6 +10,7 @@
         "test:extension": "npm run build && playwright test --project=extension",
         "test:integration": "npm run build && playwright test",
         "test:game:fetch": "tsx scripts/fetch-test-game.ts",
+        "bench": "tsx scripts/bench/run.ts",
         "build": "tsx scripts/build.ts",
         "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json"
     },
